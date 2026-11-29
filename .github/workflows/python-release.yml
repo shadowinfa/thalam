@@ -22,10 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
+          - os: ubuntu-latest
             plat_tag: manylinux_2_17_x86_64
             lib_file: target/release/libthalam_ffi.so
-          - os: macos-14
+          - os: macos-latest
             plat_tag: macosx_11_0_arm64
             lib_file: target/release/libthalam_ffi.dylib
           - os: windows-latest
