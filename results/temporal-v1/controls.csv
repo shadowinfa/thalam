@@ -1,0 +1,4 @@
+fixture_id,triplet_id,jitter_pct,true_label,observation_duration_us,gap0_us,gap1_us,gap2_us,gap3_us,gap4_us,gap5_us,gap6_us,pred_class_id,is_unknown,distance,surprise,spike_count,error,baseline_pred
+0,0,0,A,38000,2000,2000,2000,8000,8000,8000,8000,0,false,0.000000,0.000000,10,,0
+1,0,0,B,38000,8000,8000,8000,8000,2000,2000,2000,1,false,0.000000,0.000000,9,,1
+2,0,0,U,38000,2000,8000,2000,8000,2000,8000,8000,0,false,0.022656,0.000000,10,,0

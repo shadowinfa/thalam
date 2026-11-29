@@ -1,4 +1,4 @@
-use thalam_engine::{EngineConfig, ThalamEngine};
+use thalam_engine::{EngineConfig, TemporalEncoding, ThalamEngine};
 
 type TestEngine = ThalamEngine<128, 1024, 512, 16, 32>;
 
@@ -134,5 +134,74 @@ fn proof_embedded_footprint_under_256kb() {
         "expected EdgeBrain footprint < 256 KB, got {} bytes ({:.1} KB)",
         bytes,
         bytes as f64 / 1024.0
+    );
+}
+
+/// Regression test preserving the `temporal-v1 -> v2` clean-U separation under fixed-channel
+/// timing-only inputs (same channel 4, same 38ms duration, same gap histogram).
+#[test]
+fn regression_fixed_channel_clean_u_separation() {
+    let cfg = EngineConfig {
+        fan_out: 4,
+        plasticity_enabled: false,
+        refractory_us: 100,
+        theta_jump: 0.05,
+        ood_threshold: 0.36,
+        temporal_encoding: TemporalEncoding::LogIsiChain {
+            isi_min_us: 1_500,
+            isi_max_us: 10_000,
+        },
+        ..EngineConfig::default()
+    };
+    let mut engine = Box::new(TestEngine::new(cfg));
+
+    let gaps_a = [2_000u64, 2_000, 2_000, 8_000, 8_000, 8_000, 8_000];
+    let gaps_b = [8_000u64, 8_000, 8_000, 8_000, 2_000, 2_000, 2_000];
+    let gaps_u = [2_000u64, 8_000, 2_000, 8_000, 2_000, 8_000, 8_000];
+
+    let replay = |eng: &mut TestEngine, origin_us: u64, gaps: &[u64; 7]| {
+        eng.reset_window(origin_us);
+        let mut ts = origin_us;
+        let res0 = eng.ingest_event(4, 3.2, ts);
+        assert!(res0.is_ok());
+        for &g in gaps {
+            ts += g;
+            let res = eng.ingest_event(4, 3.2, ts);
+            assert!(res.is_ok());
+        }
+        eng.query_current()
+    };
+
+    // Teach clean A (class 0) and clean B (class 1) once each
+    let _ = replay(&mut engine, 200_000, &gaps_a);
+    engine.teach_current(0, 2);
+    let _ = replay(&mut engine, 400_000, &gaps_b);
+    engine.teach_current(1, 2);
+
+    // Controls: A and B recall at d == 0.0; unseen ordering U stays strongly separated (d >= 0.40)
+    let ma = replay(&mut engine, 600_000, &gaps_a);
+    assert_eq!(ma.class_id, 0);
+    assert!(!ma.is_unknown);
+    assert!(
+        ma.distance < 1e-6,
+        "expected exact A recall, got {}",
+        ma.distance
+    );
+
+    let mb = replay(&mut engine, 800_000, &gaps_b);
+    assert_eq!(mb.class_id, 1);
+    assert!(!mb.is_unknown);
+    assert!(
+        mb.distance < 1e-6,
+        "expected exact B recall, got {}",
+        mb.distance
+    );
+
+    let mu = replay(&mut engine, 1_000_000, &gaps_u);
+    assert!(
+        mu.is_unknown && mu.distance >= 0.40,
+        "regression: clean U collapsed (d={}, unknown={})",
+        mu.distance,
+        mu.is_unknown
     );
 }

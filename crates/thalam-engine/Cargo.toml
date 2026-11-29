@@ -6,6 +6,7 @@ license.workspace = true
 description = "Pure-Rust no_std closed-loop Thalam orchestrator wiring sLTC, Temporal Bridge, and Associative Memory"
 
 [dependencies]
+libm.workspace = true
 thalam-hv.workspace = true
 thalam-liquid.workspace = true
 thalam-memory.workspace = true

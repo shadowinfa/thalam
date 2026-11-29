@@ -239,12 +239,28 @@ impl<const LEVELS: usize> LevelBasis<LEVELS> {
         } else {
             0
         };
-        let mut bit_cursor = 0usize;
+        // Deterministic SplitMix64 Fisher-Yates permutation of bit indices 0..DIM
+        // so disjoint level flips are uniformly scattered with zero aliasing under permute().
+        let mut perm = [0u16; DIM];
+        for (i, slot) in perm.iter_mut().enumerate() {
+            *slot = i as u16;
+        }
+        let mut rng = seed ^ 0xD1B5_4A32_D192_ED03;
+        for i in (1..DIM).rev() {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let j = (z as usize) % (i + 1);
+            perm.swap(i, j);
+        }
 
+        let mut bit_cursor = 0usize;
         for l in 1..LEVELS {
             let mut next = levels[l - 1];
             for _ in 0..bits_per_step {
-                let idx = bit_cursor % DIM;
+                let idx = perm[bit_cursor % DIM] as usize;
                 next.words[idx / 64] ^= 1u64 << (idx % 64);
                 bit_cursor += 1;
             }

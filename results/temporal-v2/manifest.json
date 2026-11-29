@@ -1,0 +1,52 @@
+{
+"fixture_generator_version": "thalam-temporal-v1/splitmix64-v1",
+"fixture_seed": 100,
+"fixture_count": 900,
+"fixture_digest_sha256": "59e6b8c29b216cd5e9129e4c04e3ed03e99c2584cb5e278457ddae979c35a75f",
+"engine_topology": { "neurons": 128, "edges": 1024, "queue": 512, "classes": 16, "time_levels": 32 },
+"engine_config": {
+"seed": "0x5eedcafebabe0001",
+"fan_out": 4,
+"exc_ratio": 0.8000,
+"base_delay_us": 600,
+"delay_jitter_us": 400,
+"ood_threshold": 0.3600,
+"phase_window_us": 100000,
+"decay_interval_us": 15000,
+"decay_shift": 3,
+"max_events_per_step": 128,
+"stdp_learning_rate": 0.0800,
+"plasticity_enabled": false,
+"refractory_us": 100,
+"theta_jump": 0.0500,
+"temporal_encoding": "LogIsiChain { isi_min_us: 1500, isi_max_us: 10000 }"
+},
+"environment": {
+"git_commit": "4b16deddc49e4cbe3dbd20e769ede9eda99448d8",
+"git_dirty": true,
+"rustc_version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+"build_profile": "release",
+"target_os": "macos",
+"target_arch": "aarch64",
+"cpu_model": "Apple M1 Max"
+},
+"timing": {
+"repetitions": 10,
+"baseline_batch_size": 1000,
+"percentile_method": "nearest-rank",
+"by_jitter": {
+    "5pct": { "thalam": { "samples": 3000, "failures": 0, "median_us": 97.208, "p99_us": 138.375 }, "baseline": { "samples": 3000, "failures": 0, "median_us": 0.00779, "p99_us": 0.01046 } },
+    "10pct": { "thalam": { "samples": 3000, "failures": 0, "median_us": 96.959, "p99_us": 131.584 }, "baseline": { "samples": 3000, "failures": 0, "median_us": 0.00771, "p99_us": 0.01096 } },
+    "20pct": { "thalam": { "samples": 3000, "failures": 0, "median_us": 95.875, "p99_us": 125.292 }, "baseline": { "samples": 3000, "failures": 0, "median_us": 0.00771, "p99_us": 0.00892 } }
+}
+},
+"verification": {
+"counts_and_histograms_ok": true,
+"only_a_and_b_taught_ok": true,
+"baseline_known_100pct_ok": true,
+"csv_recomputation_matches_ok": true,
+"determinism_replay_ok": true,
+"reverse_order_isolation_ok": true,
+"all_passed": true
+}
+}

@@ -1,0 +1,112 @@
+name: Python Wheel Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_pypi:
+        description: "Publish wheels to PyPI via Trusted Publishing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-wheels:
+    name: Build wheel (${{ matrix.plat_tag }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            plat_tag: manylinux_2_17_x86_64
+            lib_file: target/release/libthalam_ffi.so
+          - os: macos-14
+            plat_tag: macosx_11_0_arm64
+            lib_file: target/release/libthalam_ffi.dylib
+          - os: windows-latest
+            plat_tag: win_amd64
+            lib_file: target/release/thalam_ffi.dll
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build thalam-ffi (release)
+        run: cargo build --release -p thalam-ffi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Package platform wheel
+        run: >
+          python python/scripts/build_wheel.py
+          --lib ${{ matrix.lib_file }}
+          --plat-tag ${{ matrix.plat_tag }}
+          --out dist
+
+      - name: Smoke-test installed wheel in isolated venv
+        shell: bash
+        run: |
+          python -m venv .venv-test
+          if [ -f .venv-test/bin/python ]; then
+            PY=.venv-test/bin/python
+          else
+            PY=.venv-test/Scripts/python.exe
+          fi
+          "$PY" -m pip install --no-deps dist/*.whl
+          "$PY" -m unittest discover -s python/tests -v
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.plat_tag }}
+          path: dist/*.whl
+
+  release:
+    name: Create GitHub Release
+    needs: build-wheels
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all wheels
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release with wheel assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.whl
+          generate_release_notes: true
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build-wheels
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_pypi == true
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/thalam
+    permissions:
+      id-token: write
+    steps:
+      - name: Download all wheels
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish wheels to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/

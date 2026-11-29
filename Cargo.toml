@@ -6,6 +6,7 @@ members = [
     "crates/thalam-engine",
     "crates/thalam-bench",
     "crates/thalam-wasm",
+    "crates/thalam-ffi",
 ]
 resolver = "2"
 

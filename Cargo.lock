@@ -369,7 +369,17 @@ dependencies = [
 name = "thalam-engine"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "thalam-hv",
+ "thalam-liquid",
+ "thalam-memory",
+]
+
+[[package]]
+name = "thalam-ffi"
+version = "0.1.0"
+dependencies = [
+ "thalam-engine",
  "thalam-liquid",
  "thalam-memory",
 ]

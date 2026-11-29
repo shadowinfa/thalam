@@ -1,0 +1,18 @@
+[package]
+name = "thalam-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "C ABI shared library for Thalam (used by Python, C, Go, and edge FFI bindings)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+thalam-engine.workspace = true
+thalam-liquid.workspace = true
+thalam-memory.workspace = true
+
+[lints]
+workspace = true

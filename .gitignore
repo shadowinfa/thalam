@@ -2,6 +2,12 @@
 /target/
 **/*.rs.bk
 
+# Python
+/dist/
+**/__pycache__/
+*.pyc
+.venv*/
+
 # Frontend / pnpm
 .pnpm-store/
 ui/node_modules/
