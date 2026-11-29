@@ -1,0 +1,19 @@
+[package]
+name = "thalam-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WASM SIMD128 + zero-copy linear-memory telemetry bridge for Thalam"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+thalam-hv.workspace = true
+thalam-liquid.workspace = true
+thalam-memory.workspace = true
+thalam-engine.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

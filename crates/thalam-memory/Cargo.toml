@@ -1,0 +1,16 @@
+[package]
+name = "thalam-memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust no_std 4-bit bit-sliced SIMD associative memory, 5-sigma OOD detector, and 1-shot online learner"
+
+[features]
+default = []
+alloc = []
+
+[dependencies]
+thalam-hv.workspace = true
+
+[lints]
+workspace = true

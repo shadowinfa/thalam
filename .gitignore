@@ -1,0 +1,16 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Frontend / pnpm
+.pnpm-store/
+ui/node_modules/
+ui/dist/
+ui/src/wasm/
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/

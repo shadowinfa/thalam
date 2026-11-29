@@ -1,0 +1,9 @@
+[package]
+name = "thalam-hv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust no_std 10,240-bit SIMD-accelerated Hyperdimensional Computing binary algebra"
+
+[lints]
+workspace = true

@@ -1,0 +1,35 @@
+[workspace]
+members = [
+    "crates/thalam-hv",
+    "crates/thalam-liquid",
+    "crates/thalam-memory",
+    "crates/thalam-engine",
+    "crates/thalam-bench",
+    "crates/thalam-wasm",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/shadowinfa/thalam"
+
+[workspace.dependencies]
+libm = "0.2"
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+wasm-bindgen = "0.2"
+thalam-hv = { path = "crates/thalam-hv" }
+thalam-liquid = { path = "crates/thalam-liquid" }
+thalam-memory = { path = "crates/thalam-memory" }
+thalam-engine = { path = "crates/thalam-engine" }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
