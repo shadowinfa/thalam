@@ -205,3 +205,116 @@ fn regression_fixed_channel_clean_u_separation() {
         mu.is_unknown
     );
 }
+
+#[test]
+fn proof_v02_supranormal_surprise_latching_efference_and_codec() {
+    let cfg = EngineConfig {
+        fan_out: 4,
+        plasticity_enabled: false,
+        temporal_encoding: TemporalEncoding::ChannelStream {
+            num_channels: 7,
+            val_min: -1.0,
+            val_max: 1.2,
+        },
+        ..EngineConfig::default()
+    };
+    let mut engine = Box::new(TestEngine::new(cfg));
+
+    // 1. Seed nominal cruise on route 0 (class 0)
+    let nominal = [0.10f32, 0.08, 0.00, 0.05, 0.08, 0.05, 0.04];
+    let mut ts = 10_000u64;
+    for _ in 0..4 {
+        for (ch, &v) in nominal.iter().enumerate() {
+            assert!(engine.ingest_event(ch, v, ts).is_ok());
+            ts += 10_000;
+        }
+    }
+    engine.teach_current(0, 2);
+    engine.calibrate_baseline(0.975, 0.007);
+
+    // 2. Efference route conditioning: teach controlled descent (route 2 -> class 0)
+    engine.set_efference_route(2, 1_000_000);
+    engine.mirror_class_to_routes(0, (1 << 1) | (1 << 4));
+    let descent = [0.10f32, 0.08, -0.65, 0.40, 0.30, 0.05, 0.04];
+    for _ in 0..4 {
+        for (ch, &v) in descent.iter().enumerate() {
+            assert!(engine.ingest_event(ch, v, ts).is_ok());
+            ts += 10_000;
+        }
+    }
+    engine.teach_current(0, 2);
+    engine.set_efference_route(0, 0);
+
+    // Without efference route 2, descent telemetry triggers debounced 5-sigma OOD
+    for _ in 0..4 {
+        for (ch, &v) in descent.iter().enumerate() {
+            assert!(engine.ingest_event(ch, v, ts).is_ok());
+            ts += 10_000;
+        }
+    }
+    let _ = engine.query_signal();
+    let _ = engine.query_signal();
+    let sig_no_eff = engine.query_signal();
+    assert!(sig_no_eff.is_ood, "expected OOD on descent when route=0");
+
+    // With efference route 2, descent telemetry matches cleanly with 0 OOD
+    engine.set_efference_route(2, 0);
+    let sig_eff = engine.query_signal();
+    assert!(!sig_eff.is_ood && sig_eff.class_id == 0);
+    engine.set_efference_route(0, 0);
+
+    // 3. Fault-onset candidate latching across recovery + top-down inject_surprise(3.5)
+    let fault = [0.10f32, 0.86, 0.00, 0.83, 0.08, 0.05, 0.04];
+    for _ in 0..4 {
+        for (ch, &v) in fault.iter().enumerate() {
+            assert!(engine.ingest_event(ch, v, ts).is_ok());
+            ts += 10_000;
+        }
+    }
+    engine.latch_ood_candidate();
+    assert!(engine.has_latched_candidate());
+
+    // Simulate aircraft recovering back to nominal before verification completes
+    for _ in 0..4 {
+        for (ch, &v) in nominal.iter().enumerate() {
+            assert!(engine.ingest_event(ch, v, ts).is_ok());
+            ts += 10_000;
+        }
+    }
+    // Compile latched fault (class 2), NOT current nominal state
+    engine.teach_latched(2, 2);
+    assert!(!engine.has_latched_candidate());
+
+    // Inject supranormal external_surprise = 3.5 -> updates STDP weights & boosts surprise_sigma
+    let w_before: f32 = engine.liquid.synapses[..engine.liquid.edge_count]
+        .iter()
+        .map(|s| s.weight.abs())
+        .sum();
+    let updated = engine.inject_surprise(3.5);
+    let w_after: f32 = engine.liquid.synapses[..engine.liquid.edge_count]
+        .iter()
+        .map(|s| s.weight.abs())
+        .sum();
+    assert!(updated > 0 && (w_after - w_before).abs() > 1e-4);
+    assert!(engine.query_signal().surprise_sigma >= 3.4);
+
+    // 4. Save prototypes to raw bytes, load into a brand-new engine, and verify fault recall
+    let mut blob = vec![0u8; engine.prototypes_encoded_size()];
+    let written = engine.save_prototypes(&mut blob);
+    assert!(written.is_ok());
+
+    let mut fresh = Box::new(TestEngine::new(cfg));
+    fresh.calibrate_baseline(0.975, 0.007);
+    assert_eq!(fresh.load_prototypes(&blob), Ok(3));
+
+    for _ in 0..4 {
+        for (ch, &v) in fault.iter().enumerate() {
+            assert!(fresh.ingest_event(ch, v, ts).is_ok());
+            ts += 10_000;
+        }
+    }
+    let _ = fresh.query_signal();
+    let _ = fresh.query_signal();
+    let rec = fresh.query_signal();
+    assert!(!rec.is_ood && rec.class_id == 2 && rec.regime_changed);
+}

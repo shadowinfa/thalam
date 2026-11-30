@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 PACKAGE_NAME = "thalam"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 def _default_plat_tag() -> str:

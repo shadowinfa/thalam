@@ -406,6 +406,12 @@ fn reference_config(encoding: TemporalEncoding) -> EngineConfig {
             temporal_encoding: encoding,
             ..EngineConfig::default()
         },
+        TemporalEncoding::ChannelStream { .. } => EngineConfig {
+            fan_out: 4,
+            plasticity_enabled: false,
+            temporal_encoding: encoding,
+            ..EngineConfig::default()
+        },
     }
 }
 

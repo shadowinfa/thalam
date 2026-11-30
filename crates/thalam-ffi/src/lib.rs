@@ -1,7 +1,7 @@
 //! C ABI FFI layer for `thalam-engine` (consumed by Python `ctypes`, C, C++, Go, etc.).
 
 use core::slice;
-use thalam_engine::{EngineConfig, TemporalEncoding, ThalamEngine};
+use thalam_engine::{EngineConfig, TemporalEncoding, TemporalSignal, ThalamEngine};
 use thalam_memory::QueryMatch;
 
 type FfiEngine = ThalamEngine<128, 1024, 512, 16, 32>;
@@ -16,6 +16,7 @@ pub struct ThalamHandle {
 /// `encoding_mode`:
 /// - `0` = `PhaseWindow`
 /// - `1` = `LogIsiChain { isi_min_us, isi_max_us }`
+/// - `2` = `ChannelStream { num_channels, val_min, val_max }`
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ThalamConfig {
@@ -38,6 +39,10 @@ pub struct ThalamConfig {
     pub _pad2: u32,
     pub isi_min_us: u64,
     pub isi_max_us: u64,
+    pub stream_num_channels: u32,
+    pub stream_val_min: f32,
+    pub stream_val_max: f32,
+    pub _pad3: u32,
 }
 
 /// C-compatible associative memory query match.
@@ -71,6 +76,41 @@ pub struct ThalamTelemetry {
     pub query: ThalamQueryMatch,
 }
 
+/// C-compatible debounced temporal regime & novelty signal (`v0.2.0`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ThalamTemporalSignal {
+    pub timestamp_us: u64,
+    pub dwell_us: u64,
+    pub similarity: f32,
+    pub distance: f32,
+    pub surprise: f32,
+    pub surprise_sigma: f32,
+    pub class_id: u16,
+    pub has_regime: u8,
+    pub is_unknown_ood: u8,
+    pub regime_changed: u8,
+    pub _pad: [u8; 3],
+}
+
+impl From<TemporalSignal> for ThalamTemporalSignal {
+    fn from(s: TemporalSignal) -> Self {
+        Self {
+            timestamp_us: s.timestamp_us,
+            dwell_us: s.dwell_us,
+            similarity: s.similarity,
+            distance: s.distance,
+            surprise: s.surprise,
+            surprise_sigma: s.surprise_sigma,
+            class_id: s.class_id,
+            has_regime: u8::from(s.has_regime),
+            is_unknown_ood: u8::from(s.is_ood),
+            regime_changed: u8::from(s.regime_changed),
+            _pad: [0; 3],
+        }
+    }
+}
+
 /// Return default `ThalamConfig` matching `EngineConfig::default()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn thalam_default_config() -> ThalamConfig {
@@ -95,6 +135,10 @@ pub extern "C" fn thalam_default_config() -> ThalamConfig {
         _pad2: 0,
         isi_min_us: 1_500,
         isi_max_us: 10_000,
+        stream_num_channels: 7,
+        stream_val_min: -1.0,
+        stream_val_max: 1.2,
+        _pad3: 0,
     }
 }
 
@@ -115,6 +159,11 @@ pub unsafe extern "C" fn thalam_new(cfg: *const ThalamConfig) -> *mut ThalamHand
         1 => TemporalEncoding::LogIsiChain {
             isi_min_us: c.isi_min_us,
             isi_max_us: c.isi_max_us,
+        },
+        2 => TemporalEncoding::ChannelStream {
+            num_channels: c.stream_num_channels as usize,
+            val_min: c.stream_val_min,
+            val_max: c.stream_val_max,
         },
         _ => TemporalEncoding::PhaseWindow,
     };
@@ -295,6 +344,233 @@ pub unsafe extern "C" fn thalam_query_current(
     };
     *dst = h.engine.query_current().into();
     0
+}
+
+/// Query associative memory and update debounced regime / OOD / dwell state (`TemporalSignal`).
+///
+/// # Safety
+/// `handle` and `out` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_query_signal(
+    handle: *mut ThalamHandle,
+    out: *mut ThalamTemporalSignal,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return -1;
+    };
+    *dst = h.engine.query_signal().into();
+    0
+}
+
+/// Inject a top-down neuromodulator surprise signal (e.g. `3.5`).
+///
+/// Returns the number of `sLTC` synapses updated (`>= 0`), or `-1` if `handle` is null.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_inject_surprise(handle: *mut ThalamHandle, boost: f32) -> i64 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.inject_surprise(boost) as i64
+}
+
+/// Latch the current working-memory hypervector and efference route at anomaly onset.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_latch_ood_candidate(handle: *mut ThalamHandle) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.latch_ood_candidate();
+    0
+}
+
+/// Discard any latched OOD candidate without modifying prototype memory.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_discard_ood_candidate(handle: *mut ThalamHandle) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.discard_ood_candidate();
+    0
+}
+
+/// Compile the latched OOD candidate into `class_id` (falls back to `teach_current` if unlatched).
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_teach_latched(
+    handle: *mut ThalamHandle,
+    class_id: u16,
+    weight: u8,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.teach_latched(class_id, weight);
+    0
+}
+
+/// Set the active efference route (`0..64`) and transition grace window in microseconds.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_set_efference_route(
+    handle: *mut ThalamHandle,
+    route_id: u8,
+    grace_us: u64,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.set_efference_route(route_id, grace_us);
+    0
+}
+
+/// Mirror `class_id` prototypes across all route bits set in `extra_routes_mask`.
+///
+/// Returns the number of updated slots (`>= 0`), or `-1` if `handle` is null.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_mirror_class_to_routes(
+    handle: *mut ThalamHandle,
+    class_id: u16,
+    extra_routes_mask: u64,
+) -> i64 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.mirror_class_to_routes(class_id, extra_routes_mask) as i64
+}
+
+/// Calibrate baseline `(mean_similarity, std_similarity)` for $5\sigma$ `surprise_sigma`.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_calibrate_baseline(
+    handle: *mut ThalamHandle,
+    mean_similarity: f32,
+    std_similarity: f32,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.calibrate_baseline(mean_similarity, std_similarity);
+    0
+}
+
+/// Remove all prototypes associated with `class_id`.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_forget_class(handle: *mut ThalamHandle, class_id: u16) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.forget_class(class_id);
+    0
+}
+
+/// Update the normalized Hamming OOD threshold at runtime.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_set_ood_threshold(
+    handle: *mut ThalamHandle,
+    ood_threshold: f32,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    h.engine.set_ood_threshold(ood_threshold);
+    0
+}
+
+/// Return exact byte size required to serialize active prototypes via `thalam_save_prototypes`.
+///
+/// # Safety
+/// `handle` must be valid or null (returns `0` on null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_prototypes_encoded_size(handle: *const ThalamHandle) -> usize {
+    match unsafe { handle.as_ref() } {
+        Some(h) => h.engine.prototypes_encoded_size(),
+        None => 0,
+    }
+}
+
+/// Serialize active prototypes into `out_buf` (`cap` bytes). Writes bytes written to `out_written`.
+///
+/// Returns `0` on success, `-1` on invalid pointers, `-2` if `cap` is too small.
+///
+/// # Safety
+/// `handle` must be valid, `out_buf` writable for `cap` bytes, and `out_written` writable if non-null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_save_prototypes(
+    handle: *const ThalamHandle,
+    out_buf: *mut u8,
+    cap: usize,
+    out_written: *mut usize,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_ref() }) else {
+        return -1;
+    };
+    if out_buf.is_null() {
+        return -1;
+    }
+    // SAFETY: Caller guarantees `out_buf` is writable for `cap` bytes.
+    let buf = unsafe { slice::from_raw_parts_mut(out_buf, cap) };
+    match h.engine.save_prototypes(buf) {
+        Ok(written) => {
+            if let Some(dst) = unsafe { out_written.as_mut() } {
+                *dst = written;
+            }
+            0
+        }
+        Err(_) => -2,
+    }
+}
+
+/// Deserialize a `THLM` v2 prototype bank snapshot from `src_buf` (`len` bytes).
+///
+/// Returns loaded slot count (`>= 0`) on success, `-1` on invalid pointers, `-2` on codec error.
+///
+/// # Safety
+/// `handle` must be valid and `src_buf` readable for `len` bytes when `len > 0`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_load_prototypes(
+    handle: *mut ThalamHandle,
+    src_buf: *const u8,
+    len: usize,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    if src_buf.is_null() {
+        return -1;
+    }
+    // SAFETY: Caller guarantees `src_buf` is readable for `len` bytes.
+    let src = unsafe { slice::from_raw_parts(src_buf, len) };
+    match h.engine.load_prototypes(src) {
+        Ok(count) => i32::try_from(count).unwrap_or(i32::MAX),
+        Err(_) => -2,
+    }
 }
 
 /// Query associative memory and write up to `max_len` per-class distances into `out_distances`.

@@ -122,6 +122,11 @@ pub struct Synapse {
     pub last_pre_us: u64,
 }
 
+/// Maximum absolute neuromodulator gain accepted by 3-factor STDP (`[-10.0, 10.0]`),
+/// supporting supranormal top-down surprise signals (e.g. `external_surprise = 3.5`)
+/// as well as signed anti-Hebbian modulation while preventing unbounded weight blow-up.
+pub const MAX_MODULATOR_GAIN: f32 = 10.0;
+
 impl Synapse {
     pub const ZERO: Self = Self {
         dst: 0,
@@ -168,10 +173,14 @@ impl Synapse {
         self.last_pre_us = pre_us;
     }
 
-    /// Update synaptic weight gated by HDC novelty/surprise signal `modulator` in `[0.0, 1.0]`.
+    /// Update synaptic weight gated by neuromodulator signal `modulator` (clamped to
+    /// `[-MAX_MODULATOR_GAIN, MAX_MODULATOR_GAIN]`; non-finite inputs are ignored).
     #[inline]
     pub fn apply_three_factor(&mut self, modulator: f32, learning_rate: f32) {
-        let m = modulator.clamp(0.0, 1.0);
+        if !modulator.is_finite() || !learning_rate.is_finite() {
+            return;
+        }
+        let m = modulator.clamp(-MAX_MODULATOR_GAIN, MAX_MODULATOR_GAIN);
         self.weight = (self.weight + learning_rate * m * self.eligibility).clamp(-2.0, 2.0);
         self.eligibility *= 0.85;
     }
@@ -371,16 +380,20 @@ impl<const N: usize, const E: usize, const Q: usize> LiquidNetwork<N, E, Q> {
         Ok(spikes)
     }
 
-    /// Apply HDC novelty/surprise neuromodulator `M(t) ∈ [0.0, 1.0]` to active eligibility traces.
-    pub fn apply_modulator(&mut self, modulator: f32, learning_rate: f32) {
-        if modulator <= 1e-4 {
-            return;
+    /// Apply neuromodulator `M(t)` (endogenous `[0.0, 1.0]` or top-down supranormal/signed gain
+    /// in `[-10.0, 10.0]`) to active eligibility traces. Returns the number of updated synapses.
+    pub fn apply_modulator(&mut self, modulator: f32, learning_rate: f32) -> usize {
+        if !modulator.is_finite() || !learning_rate.is_finite() || modulator.abs() <= 1e-4 {
+            return 0;
         }
+        let mut updated = 0usize;
         for syn in &mut self.synapses[..self.edge_count] {
             if syn.eligibility.abs() > 1e-5 {
                 syn.apply_three_factor(modulator, learning_rate);
+                updated += 1;
             }
         }
+        updated
     }
 
     /// Reset all neuron states and pending queue events while keeping topology and weights.
