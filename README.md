@@ -1,10 +1,86 @@
+<p align="center"><img src="assets/thalam.png" width="144" alt="Thalam hedgehog mascot"></p>
+
 # Thalam
 
-**Pure-Rust `#![no_std]`, SIMD-Accelerated Liquid-Spiking Hyperdimensional Computing Runtime**
+**Learn and recognise patterns in timestamped events, in Rust or Python.** Teach Thalam a rhythm once, then replay a stream to find the closest learned pattern or flag an unfamiliar one. Each event carries a channel, a value and a timestamp in microseconds.
 
-Thalam fuses continuous-time Spiking Liquid Time-Constant (`sLTC`) dynamics with 10,240-bit binary Hyperdimensional Computing (HDC) into a closed-loop, zero-GPU cognitive core that fits in **`< 256 KB`**, learns new temporal patterns in **1 shot (`< 1 µs`)**, flags out-of-distribution (OOD) anomalies at **$5\sigma$**, and maintains **100% recall under 30% RAM bit-corruption**.
+The Rust core combines a spiking network with 10,240-bit hyperdimensional vectors and runs without a GPU. Embed the `no_std` engine in a Rust application, or use the Python bindings to replay recordings, teach prototypes and inspect match distances. Both interfaces run the same native engine.
 
----
+[Python quick start](#python-quick-start) · [Rust quick start](#rust-quick-start) · [Benchmarks](#observed-benchmarks)
+
+## Python quick start
+
+With Python 3.9+ on a platform with a published wheel, install the bindings and bundled native runtime:
+
+```sh
+python -m pip install "thalam==0.2.0"
+```
+
+Teach class 7 a rhythm with three short gaps followed by four long ones. Replay it at a later timestamp to check recall.
+
+```python
+from thalam import EngineConfig, ThalamEngine
+
+offsets_us = [0, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000]
+
+def play(brain, start_us):
+    brain.reset_window(start_us)
+    brain.ingest_batch([(4, 3.2, start_us + offset) for offset in offsets_us])
+
+with ThalamEngine(EngineConfig.temporal_rhythm_preset()) as brain:
+    play(brain, 200_000)
+    brain.teach_current(7, weight=2)
+    play(brain, 600_000)
+    match = brain.query_current()
+    assert match.class_id == 7 and not match.is_unknown
+```
+
+For a source build, run `cargo build --release -p thalam-ffi` and `python -m pip install -e ./python` from the repository root. The editable wrapper finds the shared library in `target/release`. [Python examples and tests](python/tests/test_thalam.py)
+
+## Rust quick start
+
+Add the engine to your application from the same source revision used for this example:
+
+```sh
+cargo add thalam-engine --git https://github.com/shadowinfa/thalam --rev 8420843eaf4c3494304d583280582eeef4904296
+```
+
+This example uses the Python rhythm preset’s encoding and timing parameters. The type parameters bound the neuron, synapse, queue, class and time-level capacities at compile time.
+
+```rust
+use thalam_engine::{EngineConfig, TemporalEncoding, ThalamEngine};
+
+type Engine = ThalamEngine<128, 1024, 512, 16, 32>;
+
+fn play(brain: &mut Engine, start_us: u64) {
+    brain.reset_window(start_us);
+    for offset in [0, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000] {
+        brain.ingest_event(4, 3.2, start_us + offset).expect("ingest rhythm");
+    }
+}
+
+fn main() {
+    let mut brain = Box::new(Engine::new(EngineConfig {
+        fan_out: 4,
+        plasticity_enabled: false,
+        refractory_us: 100,
+        theta_jump: 0.05,
+        ood_threshold: 0.36,
+        temporal_encoding: TemporalEncoding::LogIsiChain {
+            isi_min_us: 1_500,
+            isi_max_us: 10_000,
+        },
+        ..EngineConfig::default()
+    }));
+
+    play(&mut brain, 200_000);
+    brain.teach_current(7, 2);
+    play(&mut brain, 600_000);
+    let result = brain.query_current();
+    assert_eq!(result.class_id, 7);
+    assert!(!result.is_unknown);
+}
+```
 
 ## Architecture
 
@@ -46,31 +122,9 @@ Thalam fuses continuous-time Spiking Liquid Time-Constant (`sLTC`) dynamics with
 | `crates/thalam-engine` | Yes | Closed-loop `ThalamEngine` orchestrator + chaos/recall proof suite |
 | `crates/thalam-bench` | — | Criterion SIMD microbenchmarks |
 | `crates/thalam-wasm` | — | `wasm32` (`+simd128`) zero-copy linear-memory telemetry bridge (`~22 KB` gzipped) |
+| `crates/thalam-ffi` | — | Native C interface used by the Python bindings |
+| `python/thalam` | — | Python API for single-event and batch ingestion, classification and prototype persistence |
 | `ui/` | — | SolidJS + TypeScript + WebGPU "Living Connectome & Hypercube" Observatory |
-
----
-
-## Quick Start
-
-```rust
-use thalam_engine::{EngineConfig, ThalamEngine};
-
-// Fits in < 256 KB with zero heap allocation inside the engine
-type EdgeBrain = ThalamEngine<128, 1024, 512, 32, 16>;
-
-let mut brain = Box::new(EdgeBrain::new(EngineConfig::default()));
-
-// Ingest irregular (channel, impulse, timestamp_us) events
-let _ = brain.ingest_event(4, 3.2, 10_000);
-let _ = brain.ingest_event(7, 2.8, 12_500);
-
-// 1-shot online learning
-brain.teach_current(0, 2);
-
-// Query with 5σ OOD novelty detection
-let m = brain.query_current();
-assert!(!m.is_unknown);
-```
 
 ---
 
@@ -97,14 +151,27 @@ cd ui && pnpm install && pnpm dev
 
 ---
 
-## Observed Benchmarks (Apple Silicon NEON)
+## Observed Benchmarks
 
-| Operation | Median Latency |
-| :--- | :---: |
-| `HyperVec::hamming_bits` (10,240b POPCNT) | **32.7 ns** |
-| `BitSlicedSlot::bundle_unit` (4-bit 64-wide) | **142.0 ns** |
-| `AssociativeMemory::query` (64 classes) | **2.20 µs** |
-| `sLTC propagate_spike` (fan-out 32) | **203.0 ns** |
+### Criterion SIMD Microbenchmarks (`core_bench`)
+
+| Operation | Apple Silicon NEON | Raspberry Pi Zero 2 W (`Cortex-A53` @ 1.00 GHz) |
+| :--- | :---: | :---: |
+| `HyperVec::hamming_bits` (10,240b POPCNT) | **32.8 ns** | **833.5 ns** |
+| `HyperVec::bind` (10,240b XOR by-value) | **87.7 ns** | **1.58 µs** |
+| `BitSlicedSlot::bundle_unit` (4-bit 64-wide) | **140.4 ns** | **3.39 µs** |
+| `sLTC propagate_spike` (fan-out 32) | **201.8 ns** | **5.31 µs** |
+| `HyperVec::permute` (shift=37) | **248.3 ns** | **5.35 µs** |
+| `AssociativeMemory::query` (64 classes) | **2.24 µs** | **61.85 µs** |
+
+### End-to-End 1-Shot Rhythm Evaluation (`temporal_eval`, Seed `100`)
+
+8-event fixed-channel sequence (`reset_window` + 8 closed-form `sLTC` steps + `LogIsiChain` encoding + associative lookup), `n = 3,000` timed trials at primary ±10% jitter (`600/600` known recall, `300/300` unseen `U` rejection across ±5%/±10%/±20%):
+
+| Target Hardware | Known / Unseen | Median Latency | p99 Latency |
+| :--- | :---: | :---: | :---: |
+| **Apple Silicon NEON** | `600/600` · `300/300` | **96.96 µs** | **131.58 µs** |
+| **Raspberry Pi Zero 2 W** (`aarch64` Linux `6.18.50`, `415 MB` RAM) | `600/600` · `300/300` | **1.063 ms** | **1.117 ms** |
 
 ---
 
