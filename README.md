@@ -2,25 +2,33 @@
 
 # Thalam
 
-**Learn and recognise patterns in timestamped events, in Rust or Python.** Teach Thalam a rhythm once, then replay a stream to find the closest learned pattern or flag an unfamiliar one. Each event carries a channel, a value and a timestamp in microseconds.
+**Thalam is a Rust and Python library for recognising patterns in timestamped events.** Teach it a rhythm from one labelled example. When another sequence arrives, Thalam compares it with the patterns it has learned and flags it as unfamiliar if the match is too weak.
 
-The Rust core combines a spiking network with 10,240-bit hyperdimensional vectors and runs without a GPU. Embed the `no_std` engine in a Rust application, or use the Python bindings to replay recordings, teach prototypes and inspect match distances. Both interfaces run the same native engine.
+Use Python to explore recorded streams or Rust to embed the same CPU-only engine in an application. The core Rust crates support `no_std`. On a Raspberry Pi Zero 2 W, the eight-event rhythm benchmark took **1.06 ms** end to end at the median. [Benchmark details](#observed-benchmarks)
 
-[Live showcase](#checkout-rhythm-showcase) · [Python quick start](#python-quick-start) · [Rust quick start](#rust-quick-start) · [Benchmarks](#observed-benchmarks)
+[Watch the demo](#checkout-rhythm-showcase) · [Start with Python](#python-quick-start) · [Start with Rust](#rust-quick-start) · [How it works](#how-it-works)
 
-## Checkout Rhythm Showcase
+## Checkout rhythm showcase
 
 > **Eight checkout events. One second. Two different rhythms.** In this toy demo, Thalam learns a checkout rhythm from one example and recognises it when the timing varies. A different rhythm gets flagged as unfamiliar. Give it the label `Botnet-A` once, and Thalam recognises it on the next pass.
 
 <p align="center"><img src="assets/bot_shield_reel.gif" width="840" alt="Eight checkout events in one second with two different rhythms in Thalam"></p>
 
 ```sh
-# Run the showcase directly in Rust
+# From the repository root, run the Rust example
 cargo run --release -p thalam-engine --example bot_shield
 
-# Or run the same scenario via Python bindings
+# Or run the Python example from the same checkout
 cargo build --release -p thalam-ffi && python3 examples/bot_shield.py
 ```
+
+## Using Thalam on your own events
+
+Each input is a `(channel, value, timestamp_us)` event. The channel identifies the source, the value is its numeric input and the timestamp places it in the sequence. In the quick starts below, the channel and value stay fixed so you can see what the timing alone contributes.
+
+1. Call `reset_window` at the start of a sequence and feed its events in timestamp order. Learned classes persist across windows.
+2. When you know what the sequence represents, call `teach_current` with a class ID of your choice.
+3. For a new sequence, call `query_current`. Check `is_unknown` before using the closest `class_id`. A smaller `distance` means a closer match.
 
 ## Python quick start
 
@@ -30,23 +38,27 @@ With Python 3.9+ on a platform with a published wheel, install the bindings and 
 python -m pip install "thalam==0.2.0"
 ```
 
-Teach class 7 a rhythm with three short gaps followed by four long ones. Replay it at a later timestamp to check recall.
+In a Python session or script, teach one rhythm as class 7 and replay it at a later timestamp. Then reverse the spacing between events and inspect the result.
 
 ```python
 from thalam import EngineConfig, ThalamEngine
 
-offsets_us = [0, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000]
+rhythm = [0, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000]
 
-def play(brain, start_us):
+def play(brain, start_us, offsets_us):
     brain.reset_window(start_us)
     brain.ingest_batch([(4, 3.2, start_us + offset) for offset in offsets_us])
 
 with ThalamEngine(EngineConfig.temporal_rhythm_preset()) as brain:
-    play(brain, 200_000)
+    play(brain, 200_000, rhythm)
     brain.teach_current(7, weight=2)
-    play(brain, 600_000)
+    play(brain, 600_000, rhythm)
     match = brain.query_current()
     assert match.class_id == 7 and not match.is_unknown
+
+    reversed_rhythm = [0, 8_000, 16_000, 24_000, 32_000, 34_000, 36_000, 38_000]
+    play(brain, 800_000, reversed_rhythm)
+    assert brain.query_current().is_unknown
 ```
 
 For a source build, run `cargo build --release -p thalam-ffi` and `python -m pip install -e ./python` from the repository root. The editable wrapper finds the shared library in `target/release`. [Python examples and tests](python/tests/test_thalam.py)
@@ -59,16 +71,16 @@ Add the engine crate to your application:
 cargo add thalam-engine
 ```
 
-This example uses the Python rhythm preset’s encoding and timing parameters. The type parameters bound the neuron, synapse, queue, class and time-level capacities at compile time.
+Put the following in `src/main.rs` and run `cargo run --release`. It uses the same rhythm and settings as the Python example. The five type parameters set the capacities for neurons, synapses, queued events, classes and timing levels.
 
 ```rust
 use thalam_engine::{EngineConfig, TemporalEncoding, ThalamEngine};
 
 type Engine = ThalamEngine<128, 1024, 512, 16, 32>;
 
-fn play(brain: &mut Engine, start_us: u64) {
+fn play(brain: &mut Engine, start_us: u64, offsets_us: &[u64]) {
     brain.reset_window(start_us);
-    for offset in [0, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000] {
+    for &offset in offsets_us {
         brain.ingest_event(4, 3.2, start_us + offset).expect("ingest rhythm");
     }
 }
@@ -87,46 +99,50 @@ fn main() {
         ..EngineConfig::default()
     }));
 
-    play(&mut brain, 200_000);
+    let rhythm = [0, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000];
+    play(&mut brain, 200_000, &rhythm);
     brain.teach_current(7, 2);
-    play(&mut brain, 600_000);
+    play(&mut brain, 600_000, &rhythm);
     let result = brain.query_current();
     assert_eq!(result.class_id, 7);
     assert!(!result.is_unknown);
+
+    let reversed_rhythm = [0, 8_000, 16_000, 24_000, 32_000, 34_000, 36_000, 38_000];
+    play(&mut brain, 800_000, &reversed_rhythm);
+    assert!(brain.query_current().is_unknown);
 }
 ```
 
-## Architecture
+## How it works
 
-```text
-  Irregular Event Stream (channel, value, timestamp_us)
-                     │
-                     ▼
-  ┌─────────────────────────────────────────────────────────────────────┐
-  │ 1. SENSORY CORTEX (thalam-liquid)                                   │
-  │    • Closed-form continuous-time sLTC ODE (zero Euler drift)        │
-  │    • Homeostatic adaptive firing thresholds                         │
-  │    • Bounded min-heap spike scheduler & 3-factor STDP               │
-  └──────────────────┬─────────────────────────────────▲────────────────┘
-                     │ Sparse spikes: (neuron_id, t)   │ Surprise M(t)
-                     ▼                                 │
-  ┌─────────────────────────────────────────────────────────────────────┐
-  │ 2. TEMPORAL BRIDGE (thalam-engine + thalam-hv)                      │
-  │    • Binds B[i] ⊗ LevelBasis(Δt) into 20 KB LeakyBundler            │
-  └──────────────────┬──────────────────────────────────────────────────┘
-                     │ 10,240-bit HyperVec (1,280 B = 20 cache lines)
-                     ▼
-  ┌─────────────────────────────────────────────────────────────────────┐
-  │ 3. COGNITIVE CORTEX (thalam-memory)                                 │
-  │    • 4-bit bit-sliced saturating prototypes (zero binarize() pass)  │
-  │    • SIMD XOR + POPCNT (< 35 ns/vector on NEON)                     │
-  │    • 5σ OOD novelty detector + 1-shot online learning               │
-  └─────────────────────────────────────────────────────────────────────┘
-```
+In the rhythm examples, events drive a spiking network. The engine encodes the gaps between input spikes into a 10,240-bit vector, preserving information about their order. Teaching updates the stored vector for a class (its *prototype*). Querying compares the current vector with the learned prototypes using normalised Hamming distance, the fraction of bits that differ.
 
----
+For continuous, multi-channel data, the engine also supports a channel-stream encoding. The [Python tests](python/tests/test_thalam.py) show it learning telemetry patterns, calibrating a baseline and saving learned prototypes for reuse.
 
-## Workspace Crates
+## Observed benchmarks
+
+### Eight-event rhythm recognition
+
+Each timed trial resets the window, ingests eight events and looks up the closest class. Latency covers 3,000 trials at ±10% timing jitter. The recall and rejection counts cover separate evaluation fixtures at ±5%, ±10% and ±20% jitter (seed 100). [Recorded evaluation](results/temporal-v2/manifest.json)
+
+| Target Hardware | Known / Unseen | Median Latency | p99 Latency |
+| :--- | :---: | :---: | :---: |
+| **Apple Silicon NEON** | `600/600` · `300/300` | **96.96 µs** | **131.58 µs** |
+| **Raspberry Pi Zero 2 W** (`aarch64` Linux `6.18.50`, `415 MB` RAM) | `600/600` · `300/300` | **1.063 ms** | **1.117 ms** |
+
+### Individual operations
+
+| Operation | Apple Silicon NEON | Raspberry Pi Zero 2 W (`Cortex-A53` @ 1.00 GHz) |
+| :--- | :---: | :---: |
+| `HyperVec::hamming_bits` (10,240b POPCNT) | **32.8 ns** | **833.5 ns** |
+| `HyperVec::bind` (10,240b XOR by-value) | **87.7 ns** | **1.58 µs** |
+| `BitSlicedSlot::bundle_unit` (4-bit 64-wide) | **140.4 ns** | **3.39 µs** |
+| `sLTC propagate_spike` (fan-out 32) | **201.8 ns** | **5.31 µs** |
+| `HyperVec::permute` (shift=37) | **248.3 ns** | **5.35 µs** |
+| `AssociativeMemory::query` (64 classes) | **2.24 µs** | **61.85 µs** |
+| `ThalamEngine::teach_current` (prototype update after trace ingestion) | **319.6 ns** | — |
+
+## Repository guide
 
 | Crate / Package | `#![no_std]` | Description |
 | :--- | :---: | :--- |
@@ -142,10 +158,10 @@ fn main() {
 
 ---
 
-## Build, Test & Observatory
+## Building and testing
 
 ```bash
-# Format, lint (zero panics/unwraps), and run unit + chaos proof tests
+# Check formatting, lint the workspace and run the tests
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -162,33 +178,6 @@ RUSTFLAGS="-C target-feature=+simd128" wasm-pack build crates/thalam-wasm \
   --target web --release --out-dir ../../ui/src/wasm
 cd ui && pnpm install && pnpm dev
 ```
-
----
-
-## Observed Benchmarks
-
-### Criterion SIMD Microbenchmarks (`core_bench`)
-
-| Operation | Apple Silicon NEON | Raspberry Pi Zero 2 W (`Cortex-A53` @ 1.00 GHz) |
-| :--- | :---: | :---: |
-| `HyperVec::hamming_bits` (10,240b POPCNT) | **32.8 ns** | **833.5 ns** |
-| `HyperVec::bind` (10,240b XOR by-value) | **87.7 ns** | **1.58 µs** |
-| `BitSlicedSlot::bundle_unit` (4-bit 64-wide) | **140.4 ns** | **3.39 µs** |
-| `sLTC propagate_spike` (fan-out 32) | **201.8 ns** | **5.31 µs** |
-| `HyperVec::permute` (shift=37) | **248.3 ns** | **5.35 µs** |
-| `AssociativeMemory::query` (64 classes) | **2.24 µs** | **61.85 µs** |
-| `ThalamEngine::teach_current` (prototype update after trace ingestion) | **319.6 ns** | — |
-
-### End-to-End 1-Shot Rhythm Evaluation (`temporal_eval`, Seed `100`)
-
-8-event fixed-channel sequence (`reset_window` + 8 closed-form `sLTC` steps + `LogIsiChain` encoding + associative lookup), `n = 3,000` timed trials at primary ±10% jitter (`600/600` known recall, `300/300` unseen `U` rejection across ±5%/±10%/±20%):
-
-| Target Hardware | Known / Unseen | Median Latency | p99 Latency |
-| :--- | :---: | :---: | :---: |
-| **Apple Silicon NEON** | `600/600` · `300/300` | **96.96 µs** | **131.58 µs** |
-| **Raspberry Pi Zero 2 W** (`aarch64` Linux `6.18.50`, `415 MB` RAM) | `600/600` · `300/300` | **1.063 ms** | **1.117 ms** |
-
-After trace ingestion completes, storing or updating a learned prototype via `teach_current(class_id, weight=2)` measured **319.6 ns** median in Criterion (`core_bench`) on **Apple Silicon NEON** *(not yet measured separately on the Raspberry Pi Zero 2 W)*.
 
 ---
 
