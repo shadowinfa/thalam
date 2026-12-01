@@ -6,13 +6,13 @@
 
 The Rust core combines a spiking network with 10,240-bit hyperdimensional vectors and runs without a GPU. Embed the `no_std` engine in a Rust application, or use the Python bindings to replay recordings, teach prototypes and inspect match distances. Both interfaces run the same native engine.
 
-[Live showcase](#1-shot-bot-shield-showcase) · [Python quick start](#python-quick-start) · [Rust quick start](#rust-quick-start) · [Benchmarks](#observed-benchmarks)
+[Live showcase](#checkout-rhythm-showcase) · [Python quick start](#python-quick-start) · [Rust quick start](#rust-quick-start) · [Benchmarks](#observed-benchmarks)
 
-## 1-Shot Bot Shield Showcase
+## Checkout Rhythm Showcase
 
-<p align="center"><img src="assets/bot_shield_reel.gif" width="840" alt="Thalam 1-shot human vs stealth bot reflex shield showcase"></p>
+> **Eight checkout events. One second. Two different rhythms.** In this toy demo, Thalam learns a checkout rhythm from one example and recognises it when the timing varies. A different rhythm gets flagged as unfamiliar. Give it the label `Botnet-A` once, and Thalam recognises it on the next pass.
 
-Teach Thalam **1 organic human checkout burst** (`< 2 µs`, zero dataset, zero GPU), and messy human replays (`±10%` jitter) pass cleanly. When a throttled stealth bot sends the **exact same `8.0 req/sec`**—fooling a rate limiter (`200 OK`)—Thalam catches its synthetic microsecond cadence (`5σ OOD`) and 1-shot latches it on the spot (`latch_ood_candidate` + `teach_latched`) so the next wave is caught and named `Botnet-A` with zero redeploy:
+<p align="center"><img src="assets/bot_shield_reel.gif" width="840" alt="Eight checkout events in one second with two different rhythms in Thalam"></p>
 
 ```sh
 # Run the showcase directly in Rust
@@ -177,6 +177,7 @@ cd ui && pnpm install && pnpm dev
 | `sLTC propagate_spike` (fan-out 32) | **201.8 ns** | **5.31 µs** |
 | `HyperVec::permute` (shift=37) | **248.3 ns** | **5.35 µs** |
 | `AssociativeMemory::query` (64 classes) | **2.24 µs** | **61.85 µs** |
+| `ThalamEngine::teach_current` (prototype update after trace ingestion) | **319.6 ns** | — |
 
 ### End-to-End 1-Shot Rhythm Evaluation (`temporal_eval`, Seed `100`)
 
@@ -186,6 +187,8 @@ cd ui && pnpm install && pnpm dev
 | :--- | :---: | :---: | :---: |
 | **Apple Silicon NEON** | `600/600` · `300/300` | **96.96 µs** | **131.58 µs** |
 | **Raspberry Pi Zero 2 W** (`aarch64` Linux `6.18.50`, `415 MB` RAM) | `600/600` · `300/300` | **1.063 ms** | **1.117 ms** |
+
+After trace ingestion completes, storing or updating a learned prototype via `teach_current(class_id, weight=2)` measured **319.6 ns** median in Criterion (`core_bench`) on **Apple Silicon NEON** *(not yet measured separately on the Raspberry Pi Zero 2 W)*.
 
 ---
 

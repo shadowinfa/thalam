@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Human vs. Bot Click/API Reflex Shield showcase for Thalam (Python bindings).
+"""Synthetic 4-trace checkout rhythm demo for Thalam (Python bindings).
 
-Demonstrates:
-1. Teaching 1 organic human checkout burst (< 1 us teach, zero dataset, zero GPU).
-2. Passing messy real-human jitter (+/-10%) while catching a throttled stealth bot
-   running at the exact same 8.0 req/sec (fooling a naive rate limiter).
-3. Instant 1-shot self-immunization via `latch_ood_candidate()` + `teach_latched()`
-   so the very next botnet hit is named `Botnet-A` with zero retraining or redeploy.
+Each hard-coded trace delivers 8 checkout events across ~1.00 second (~8 events/sec)
+in the exact same order, evaluated against a fixed normalised Hamming distance
+threshold of 0.36:
+1. Teach one 8-event checkout rhythm once (`Class 1: Checkout`).
+2. Vary the inter-event timing (+/-10%) and confirm `d < 0.36` recognises `Checkout`.
+3. Keep the same 1.00 s span (~8.00 events/s) but shift the pauses to different steps;
+   Thalam flags `d >= 0.36` as unfamiliar, then labels it once as `Botnet-A`.
+4. Replay a +/-8% variation of that shifted rhythm and confirm `Botnet-A` is recognised.
 
 Run from the repository root:
   cargo build --release -p thalam-ffi && python3 examples/bot_shield.py
@@ -26,26 +28,26 @@ if str(PYTHON_PKG_ROOT) not in sys.path:
 
 from thalam import EngineConfig, ThalamEngine  # noqa: E402
 
-CLASS_HUMAN = 1
+CLASS_CHECKOUT = 1
 CLASS_BOTNET_A = 2
 EVENT_VALUE = 3.2
-OOD_THRESHOLD = 0.36
+HAMMING_THRESHOLD = 0.36
 
 CHANNELS = [1, 2, 2, 3, 4, 4, 4, 5]
 
 ACTS = [
     {
-        "label": "Human #1 (teach)",
+        "label": "Checkout #1 (teach)",
         "gaps_us": [25_000, 30_000, 320_000, 290_000, 25_000, 30_000, 280_000],
         "origin_us": 200_000,
     },
     {
-        "label": "Human #2 (+/-10%)",
+        "label": "Checkout #2 (+/-10%)",
         "gaps_us": [27_000, 28_000, 345_000, 275_000, 27_000, 32_000, 281_000],
         "origin_us": 120_000_000,
     },
     {
-        "label": "Stealth Bot #1",
+        "label": "Shifted rhythm #1",
         "gaps_us": [290_000, 280_000, 22_000, 22_000, 175_000, 185_000, 26_000],
         "origin_us": 240_000_000,
     },
@@ -74,67 +76,99 @@ def replay_burst(brain: ThalamEngine, origin_us: int, offsets: list[int]) -> flo
     return (time.perf_counter() - t0) * 1_000_000.0
 
 
+def fmt_dist(val: float | None) -> str:
+    return "-" if val is None else f"{val:.4f}"
+
+
 def main() -> None:
     cfg = EngineConfig(
         fan_out=4,
         plasticity_enabled=False,
         refractory_us=100,
         theta_jump=0.05,
-        ood_threshold=OOD_THRESHOLD,
+        ood_threshold=HAMMING_THRESHOLD,
         encoding="isi-chain",
         isi_min_us=15_000,
         isi_max_us=500_000,
     )
 
-    rows: list[tuple[str, float, str, float, str, float]] = []
+    rows: list[tuple[str, int, float, float | None, float | None, str, float]] = []
 
     with ThalamEngine(cfg) as brain:
-        # 1. Enroll Human #1 in 1 shot
+        # 1. Teach Checkout #1 in 1 shot
         act1 = ACTS[0]
         off1 = offsets_from_gaps(act1["gaps_us"])
+        span1 = off1[-1] // 1_000
         rate1 = 8.0 / (off1[-1] / 1_000_000.0)
         lat1 = replay_burst(brain, act1["origin_us"], off1)
-        brain.teach_current(CLASS_HUMAN, weight=2)
-        m1 = brain.query_current()
-        assert not m1.is_unknown and m1.class_id == CLASS_HUMAN
-        rows.append((act1["label"], rate1, "ALLOW (200 OK)", m1.distance, "LEARNED Human (1-shot)", lat1))
+        brain.teach_current(CLASS_CHECKOUT, weight=2)
+        m1, d1 = brain.query_distances(max_classes=4)
+        assert not m1.is_unknown and m1.class_id == CLASS_CHECKOUT
+        rows.append((act1["label"], span1, rate1, d1[CLASS_CHECKOUT], None, "Taught -> Checkout (Class 1)", lat1))
 
-        # 2. Real Human #2 (+/-10% jitter)
+        # 2. Vary timing (+/-10%)
         act2 = ACTS[1]
         off2 = offsets_from_gaps(act2["gaps_us"])
+        span2 = off2[-1] // 1_000
         rate2 = 8.0 / (off2[-1] / 1_000_000.0)
         lat2 = replay_burst(brain, act2["origin_us"], off2)
-        m2 = brain.query_current()
-        assert not m2.is_unknown and m2.class_id == CLASS_HUMAN and m2.distance < OOD_THRESHOLD
-        rows.append((act2["label"], rate2, "ALLOW (200 OK)", m2.distance, "ALLOW -> Human", lat2))
+        m2, d2 = brain.query_distances(max_classes=4)
+        assert not m2.is_unknown and m2.class_id == CLASS_CHECKOUT and m2.distance < HAMMING_THRESHOLD
+        rows.append((act2["label"], span2, rate2, d2[CLASS_CHECKOUT], None, "Recognised: Checkout (d < 0.36)", lat2))
 
-        # 3. Throttled Stealth Bot #1 (identical 8.00 req/s -> bypasses rate limiter)
+        # 3. Shift pauses to different steps (exact same 8.00 events/s), flag unfamiliar, label Botnet-A
         act3 = ACTS[2]
         off3 = offsets_from_gaps(act3["gaps_us"])
+        span3 = off3[-1] // 1_000
         rate3 = 8.0 / (off3[-1] / 1_000_000.0)
         lat3 = replay_burst(brain, act3["origin_us"], off3)
-        m3 = brain.query_current()
-        assert m3.is_unknown and m3.distance > OOD_THRESHOLD
+        m3, d3 = brain.query_distances(max_classes=4)
+        assert m3.is_unknown and m3.distance >= HAMMING_THRESHOLD
         brain.latch_ood_candidate()
         brain.teach_latched(CLASS_BOTNET_A, weight=2)
-        rows.append((act3["label"], rate3, "ALLOW (BYPASSED!)", m3.distance, "BLOCK (5-sigma OOD+Latch)", lat3))
+        rows.append(
+            (
+                act3["label"],
+                span3,
+                rate3,
+                d3[CLASS_CHECKOUT],
+                None,
+                "Unfamiliar (d >= 0.36) -> label Botnet-A",
+                lat3,
+            )
+        )
 
-        # 4. Botnet-A Wave #2 (+/-8% randomized sleep jitter)
+        # 4. Next pass (+/-8% variation)
         act4 = ACTS[3]
         off4 = offsets_from_gaps(act4["gaps_us"])
+        span4 = off4[-1] // 1_000
         rate4 = 8.0 / (off4[-1] / 1_000_000.0)
         lat4 = replay_burst(brain, act4["origin_us"], off4)
-        m4 = brain.query_current()
-        assert not m4.is_unknown and m4.class_id == CLASS_BOTNET_A and m4.distance < OOD_THRESHOLD
-        rows.append((act4["label"], rate4, "ALLOW (BYPASSED!)", m4.distance, "BLOCK -> Botnet-A", lat4))
+        m4, d4 = brain.query_distances(max_classes=4)
+        assert not m4.is_unknown and m4.class_id == CLASS_BOTNET_A and m4.distance < HAMMING_THRESHOLD
+        rows.append(
+            (
+                act4["label"],
+                span4,
+                rate4,
+                d4[CLASS_CHECKOUT],
+                d4[CLASS_BOTNET_A],
+                "Recognised: Botnet-A (d < 0.36)",
+                lat4,
+            )
+        )
 
-    print(f"Thalam Python 1-Shot Click & API Reflex Shield (OOD gate d < {OOD_THRESHOLD:.2f})")
-    print("=" * 96)
-    print(f"{'Session':<21} | {'Rate':>9} | {'Naive Limiter':<18} | {'Dist (d)':>8} | {'Thalam Verdict':<25} | {'Latency'}")
-    print("-" * 96)
-    for label, rate, rl_verdict, dist, verdict, us in rows:
-        print(f"{label:<21} | {rate:>5.2f} /s | {rl_verdict:<18} | {dist:>8.4f} | {verdict:<25} | {us:>7.1f} us")
-    print("=" * 96)
+    print(f"Thalam Synthetic Checkout Rhythm Demo (8 events in ~1.00 s | threshold d < {HAMMING_THRESHOLD:.2f})")
+    print("=" * 117)
+    print(
+        f"{'Trace':<21} | {'Span':>7} | {'Event Rate':>10} | {'d(Checkout)':>11} | {'d(Botnet-A)':>11} | {'Verdict':<40} | {'Ingest+Query'}"
+    )
+    print("-" * 117)
+    for label, span_ms, rate, dc, db, verdict, us in rows:
+        print(
+            f"{label:<21} | {span_ms:>4} ms | {rate:>6.2f} /s | {fmt_dist(dc):>11} | {fmt_dist(db):>11} | {verdict:<40} | {us:>8.1f} us"
+        )
+    print("=" * 117)
 
 
 if __name__ == "__main__":

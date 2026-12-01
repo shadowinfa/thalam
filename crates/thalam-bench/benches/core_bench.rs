@@ -1,4 +1,5 @@
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use thalam_engine::{EngineConfig, TemporalEncoding, ThalamEngine};
 use thalam_hv::HyperVec;
 use thalam_liquid::LiquidNetwork;
 use thalam_memory::{AssociativeMemory, BitSlicedSlot, DEFAULT_OOD_THRESHOLD};
@@ -48,6 +49,34 @@ fn bench_thalam_core(c: &mut Criterion) {
             black_box(res)
         })
     });
+
+    let mut engine = Box::new(ThalamEngine::<128, 1024, 512, 16, 32>::new(EngineConfig {
+        fan_out: 4,
+        plasticity_enabled: false,
+        refractory_us: 100,
+        theta_jump: 0.05,
+        ood_threshold: 0.36,
+        temporal_encoding: TemporalEncoding::LogIsiChain {
+            isi_min_us: 15_000,
+            isi_max_us: 500_000,
+        },
+        ..EngineConfig::default()
+    }));
+    engine.reset_window(200_000);
+    for offset in [0u64, 2_000, 4_000, 6_000, 14_000, 22_000, 30_000, 38_000] {
+        let _ = engine.ingest_event(4, 3.2, 200_000 + offset);
+    }
+    let mut cls = 0u16;
+    c.bench_function(
+        "ThalamEngine::teach_current (prototype update)",
+        |bencher| {
+            bencher.iter(|| {
+                cls = (cls + 1) & 15;
+                engine.teach_current(black_box(cls), 2);
+                black_box(engine.memory.slot(usize::from(cls)));
+            })
+        },
+    );
 }
 
 criterion_group!(benches, bench_thalam_core);

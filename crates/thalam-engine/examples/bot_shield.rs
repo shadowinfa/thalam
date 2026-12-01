@@ -1,11 +1,13 @@
-//! Human vs. Bot Click/API Reflex Shield showcase for `thalam-engine`.
+//! Synthetic 4-trace checkout rhythm demo for `thalam-engine`.
 //!
-//! Demonstrates:
-//! 1. Teaching 1 organic human checkout burst (< 1 us, zero dataset, zero GPU).
-//! 2. Passing messy real-human jitter (~10%) while catching a throttled stealth bot
-//!    running at the exact same 8.0 req/sec (fooling a naive rate limiter).
-//! 3. Instant 1-shot self-immunization via `latch_ood_candidate` + `teach_latched`
-//!    so the very next botnet hit is named `Botnet-A` with zero retraining or redeploy.
+//! Each hard-coded trace delivers 8 checkout events across ~1.00 second (~8 events/sec)
+//! in the exact same order, evaluated against a fixed normalised Hamming distance
+//! threshold of `0.36`:
+//! 1. Teach one 8-event checkout rhythm once (`Class 1: Checkout`).
+//! 2. Vary the inter-event timing (+/-10%) and confirm `d < 0.36` recognises `Checkout`.
+//! 3. Keep the same 1.00 s span (~8.00 events/s) but shift the pauses to different steps;
+//!    Thalam flags `d >= 0.36` as unfamiliar, then latches it once as `Botnet-A`.
+//! 4. Replay a +/-8% variation of that shifted rhythm and confirm `Botnet-A` is recognised.
 //!
 //! Run:
 //!   cargo run --release -p thalam-engine --example bot_shield
@@ -23,10 +25,10 @@ use thalam_engine::{EngineConfig, HyperVec, TemporalEncoding, ThalamEngine};
 
 type ShieldEngine = ThalamEngine<128, 1024, 512, 16, 32>;
 
-const CLASS_HUMAN: u16 = 1;
+const CLASS_CHECKOUT: u16 = 1;
 const CLASS_BOTNET_A: u16 = 2;
 const EVENT_VALUE: f32 = 3.2;
-const OOD_THRESHOLD: f32 = 0.36;
+const HAMMING_THRESHOLD: f32 = 0.36;
 const HV_SAMPLE_BITS: usize = 2048;
 
 const STEPS: [(usize, &str); 8] = [
@@ -52,29 +54,29 @@ struct ActSpec {
 const ACTS: [ActSpec; 4] = [
     ActSpec {
         act_num: 1,
-        id: "enroll_human",
-        title: "1. 1-Shot Enroll (Human Checkout)",
-        session_label: "Human #1 (teach)",
+        id: "teach_checkout",
+        title: "1. Teach Checkout Rhythm",
+        session_label: "Checkout #1 (teach)",
         gaps_us: [25_000, 30_000, 320_000, 290_000, 25_000, 30_000, 280_000],
     },
     ActSpec {
         act_num: 2,
-        id: "real_human",
-        title: "2. Real Human (+/-10% Jitter)",
-        session_label: "Human #2 (+/-10%)",
+        id: "vary_checkout",
+        title: "2. Vary Timing (+/-10%)",
+        session_label: "Checkout #2 (+/-10%)",
         gaps_us: [27_000, 28_000, 345_000, 275_000, 27_000, 32_000, 281_000],
     },
     ActSpec {
         act_num: 3,
-        id: "stealth_bot",
-        title: "3. Throttled Stealth Bot (Same 8.0 req/s)",
-        session_label: "Stealth Bot #1",
+        id: "shift_pauses",
+        title: "3. Shift Pauses (8.00 events/s)",
+        session_label: "Shifted rhythm #1",
         gaps_us: [290_000, 280_000, 22_000, 22_000, 175_000, 185_000, 26_000],
     },
     ActSpec {
         act_num: 4,
-        id: "botnet_wave2",
-        title: "4. Botnet-A Wave #2 (+/-8% Sleep Jitter)",
+        id: "botnet_next_pass",
+        title: "4. Next Pass (+/-8% Variation)",
         session_label: "Botnet-A #2 (+/-8%)",
         gaps_us: [275_000, 295_000, 24_000, 21_000, 168_000, 181_000, 28_000],
     },
@@ -84,9 +86,8 @@ struct ActResult {
     spec: ActSpec,
     offsets_us: [u64; 8],
     duration_us: u64,
-    rate_rps: f64,
+    events_per_sec: f64,
     ingest_us: f64,
-    teach_us: Option<f64>,
     query_us: f64,
     total_us: f64,
     spikes: usize,
@@ -94,12 +95,11 @@ struct ActResult {
     is_unknown: bool,
     best_distance: f32,
     surprise: f32,
-    dist_human: Option<f32>,
+    dist_checkout: Option<f32>,
     dist_bot: Option<f32>,
-    rate_limiter_verdict: &'static str,
     thalam_verdict: &'static str,
     step_hv_hex: [String; 8],
-    human_proto_hex: Option<String>,
+    checkout_proto_hex: Option<String>,
     bot_proto_hex: Option<String>,
 }
 
@@ -110,7 +110,7 @@ fn build_config() -> EngineConfig {
         plasticity_enabled: false,
         refractory_us: 100,
         theta_jump: 0.05,
-        ood_threshold: OOD_THRESHOLD,
+        ood_threshold: HAMMING_THRESHOLD,
         temporal_encoding: TemporalEncoding::LogIsiChain {
             isi_min_us: 15_000,
             isi_max_us: 500_000,
@@ -186,7 +186,7 @@ fn play_and_measure_ingest(
         step_hex[idx] = sample_hv_hex(&brain.current_hv);
     }
 
-    // Measure median-free microsecond batch cost cleanly (warm L1 cache, state-preserving on a clone-like window).
+    // Measure warm-cache 8-event ingestion latency without altering prototype state.
     let timed_runs = 64u32;
     let start = Instant::now();
     for r in 0..timed_runs {
@@ -202,7 +202,7 @@ fn play_and_measure_ingest(
     let elapsed = start.elapsed();
     let ingest_us = elapsed.as_secs_f64() * 1_000_000.0 / f64::from(timed_runs);
 
-    // Replay the exact act window once more so `brain.current_hv` holds this act's final state.
+    // Replay the exact trace window once more so `brain.current_hv` holds this trace's final state.
     brain.reset_window(origin_us);
     for ((ch, _), &offset) in STEPS.iter().zip(offsets_us.iter()) {
         brain
@@ -232,7 +232,7 @@ fn parse_export_path() -> Result<Option<String>, Box<dyn Error>> {
 
 fn export_json(path: &str, results: &[ActResult]) -> Result<(), Box<dyn Error>> {
     let mut out = String::from("{\n");
-    let _ = writeln!(out, "  \"ood_threshold\": {OOD_THRESHOLD:.4},");
+    let _ = writeln!(out, "  \"ood_threshold\": {HAMMING_THRESHOLD:.4},");
     let _ = writeln!(out, "  \"hv_sample_bits\": {HV_SAMPLE_BITS},");
     out.push_str("  \"steps\": [\n");
     for (idx, (ch, label)) in STEPS.iter().enumerate() {
@@ -256,16 +256,8 @@ fn export_json(path: &str, results: &[ActResult]) -> Result<(), Box<dyn Error>> 
             act.spec.session_label
         );
         let _ = writeln!(out, "      \"duration_us\": {},", act.duration_us);
-        let _ = writeln!(out, "      \"rate_rps\": {:.4},", act.rate_rps);
+        let _ = writeln!(out, "      \"events_per_sec\": {:.4},", act.events_per_sec);
         let _ = writeln!(out, "      \"ingest_us\": {:.3},", act.ingest_us);
-        match act.teach_us {
-            Some(t) => {
-                let _ = writeln!(out, "      \"teach_us\": {t:.3},");
-            }
-            None => {
-                out.push_str("      \"teach_us\": null,\n");
-            }
-        }
         let _ = writeln!(out, "      \"query_us\": {:.3},", act.query_us);
         let _ = writeln!(out, "      \"total_us\": {:.3},", act.total_us);
         let _ = writeln!(out, "      \"spikes\": {},", act.spikes);
@@ -273,12 +265,12 @@ fn export_json(path: &str, results: &[ActResult]) -> Result<(), Box<dyn Error>> 
         let _ = writeln!(out, "      \"is_unknown\": {},", act.is_unknown);
         let _ = writeln!(out, "      \"best_distance\": {:.6},", act.best_distance);
         let _ = writeln!(out, "      \"surprise\": {:.6},", act.surprise);
-        match act.dist_human {
+        match act.dist_checkout {
             Some(d) => {
-                let _ = writeln!(out, "      \"dist_human\": {d:.6},");
+                let _ = writeln!(out, "      \"dist_checkout\": {d:.6},");
             }
             None => {
-                out.push_str("      \"dist_human\": null,\n");
+                out.push_str("      \"dist_checkout\": null,\n");
             }
         }
         match act.dist_bot {
@@ -289,11 +281,6 @@ fn export_json(path: &str, results: &[ActResult]) -> Result<(), Box<dyn Error>> 
                 out.push_str("      \"dist_bot\": null,\n");
             }
         }
-        let _ = writeln!(
-            out,
-            "      \"rate_limiter_verdict\": \"{}\",",
-            act.rate_limiter_verdict
-        );
         let _ = writeln!(out, "      \"thalam_verdict\": \"{}\",", act.thalam_verdict);
         out.push_str("      \"offsets_us\": [");
         for (i, v) in act.offsets_us.iter().enumerate() {
@@ -315,12 +302,12 @@ fn export_json(path: &str, results: &[ActResult]) -> Result<(), Box<dyn Error>> 
             let _ = write!(out, "\"{hex}\"{sep}");
         }
         out.push_str("],\n");
-        match &act.human_proto_hex {
+        match &act.checkout_proto_hex {
             Some(hex) => {
-                let _ = writeln!(out, "      \"human_proto_hex\": \"{hex}\",");
+                let _ = writeln!(out, "      \"checkout_proto_hex\": \"{hex}\",");
             }
             None => {
-                out.push_str("      \"human_proto_hex\": null,\n");
+                out.push_str("      \"checkout_proto_hex\": null,\n");
             }
         }
         match &act.bot_proto_hex {
@@ -342,33 +329,30 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
     let mut brain = Box::new(ShieldEngine::new(build_config()));
     let mut results = Vec::with_capacity(ACTS.len());
 
-    // Act 1: 1-Shot Enroll Human #1
+    // Act 1: Teach Checkout #1 in 1 shot
     {
         let spec = ACTS[0];
         let offsets = offsets_from_gaps(&spec.gaps_us);
         let duration_us = offsets[7];
-        let rate_rps = 8.0 / (duration_us as f64 / 1_000_000.0);
+        let events_per_sec = 8.0 / (duration_us as f64 / 1_000_000.0);
         let (ingest_us, spikes, step_hex) = play_and_measure_ingest(&mut brain, 200_000, &offsets)?;
 
-        let t0 = Instant::now();
-        brain.teach_current(CLASS_HUMAN, 2);
-        let teach_us = t0.elapsed().as_secs_f64() * 1_000_000.0;
+        brain.teach_current(CLASS_CHECKOUT, 2);
 
         let q0 = Instant::now();
         let q = black_box(brain.query_current());
         let query_us = q0.elapsed().as_secs_f64() * 1_000_000.0;
 
-        if q.is_unknown || q.class_id != CLASS_HUMAN {
-            return Err("Act 1 invariant failed: enrolled human should match Class 1".into());
+        if q.is_unknown || q.class_id != CLASS_CHECKOUT {
+            return Err("Act 1 invariant failed: taught trace should match Class 1".into());
         }
 
         results.push(ActResult {
             spec,
             offsets_us: offsets,
             duration_us,
-            rate_rps,
+            events_per_sec,
             ingest_us,
-            teach_us: Some(teach_us),
             query_us,
             total_us: ingest_us + query_us,
             spikes,
@@ -376,22 +360,21 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
             is_unknown: q.is_unknown,
             best_distance: q.distance,
             surprise: q.surprise,
-            dist_human: distance_to_class(&brain, CLASS_HUMAN),
-            dist_bot: distance_to_class(&brain, CLASS_BOTNET_A),
-            rate_limiter_verdict: "ALLOW (200 OK)",
-            thalam_verdict: "LEARNED Human (1-shot)",
+            dist_checkout: distance_to_class(&brain, CLASS_CHECKOUT),
+            dist_bot: None,
+            thalam_verdict: "Taught -> Checkout (Class 1)",
             step_hv_hex: step_hex,
-            human_proto_hex: proto_hex_for_class(&brain, CLASS_HUMAN),
-            bot_proto_hex: proto_hex_for_class(&brain, CLASS_BOTNET_A),
+            checkout_proto_hex: proto_hex_for_class(&brain, CLASS_CHECKOUT),
+            bot_proto_hex: None,
         });
     }
 
-    // Act 2: Real Human #2 (+/-10% jitter)
+    // Act 2: Vary Timing (+/-10% around Checkout #1)
     {
         let spec = ACTS[1];
         let offsets = offsets_from_gaps(&spec.gaps_us);
         let duration_us = offsets[7];
-        let rate_rps = 8.0 / (duration_us as f64 / 1_000_000.0);
+        let events_per_sec = 8.0 / (duration_us as f64 / 1_000_000.0);
         let (ingest_us, spikes, step_hex) =
             play_and_measure_ingest(&mut brain, 120_000_000, &offsets)?;
 
@@ -399,9 +382,9 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
         let q = black_box(brain.query_current());
         let query_us = q0.elapsed().as_secs_f64() * 1_000_000.0;
 
-        if q.is_unknown || q.class_id != CLASS_HUMAN || q.distance >= OOD_THRESHOLD {
+        if q.is_unknown || q.class_id != CLASS_CHECKOUT || q.distance >= HAMMING_THRESHOLD {
             return Err(format!(
-                "Act 2 invariant failed: jittered human rejected (d={:.4}, unknown={})",
+                "Act 2 invariant failed: varied checkout rejected (d={:.4}, unknown={})",
                 q.distance, q.is_unknown
             )
             .into());
@@ -411,9 +394,8 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
             spec,
             offsets_us: offsets,
             duration_us,
-            rate_rps,
+            events_per_sec,
             ingest_us,
-            teach_us: None,
             query_us,
             total_us: ingest_us + query_us,
             spikes,
@@ -421,51 +403,47 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
             is_unknown: q.is_unknown,
             best_distance: q.distance,
             surprise: q.surprise,
-            dist_human: distance_to_class(&brain, CLASS_HUMAN),
-            dist_bot: distance_to_class(&brain, CLASS_BOTNET_A),
-            rate_limiter_verdict: "ALLOW (200 OK)",
-            thalam_verdict: "ALLOW -> Human",
+            dist_checkout: distance_to_class(&brain, CLASS_CHECKOUT),
+            dist_bot: None,
+            thalam_verdict: "Recognised: Checkout (d < 0.36)",
             step_hv_hex: step_hex,
-            human_proto_hex: proto_hex_for_class(&brain, CLASS_HUMAN),
-            bot_proto_hex: proto_hex_for_class(&brain, CLASS_BOTNET_A),
+            checkout_proto_hex: proto_hex_for_class(&brain, CLASS_CHECKOUT),
+            bot_proto_hex: None,
         });
     }
 
-    // Act 3: Throttled Stealth Bot (identical 8.00 req/s) + instant latch self-immunization
+    // Act 3: Shift pauses to different steps (exact same 8.00 events/s), flag unfamiliar, label Botnet-A
     {
         let spec = ACTS[2];
         let offsets = offsets_from_gaps(&spec.gaps_us);
         let duration_us = offsets[7];
-        let rate_rps = 8.0 / (duration_us as f64 / 1_000_000.0);
+        let events_per_sec = 8.0 / (duration_us as f64 / 1_000_000.0);
         let (ingest_us, spikes, step_hex) =
             play_and_measure_ingest(&mut brain, 240_000_000, &offsets)?;
 
         let q0 = Instant::now();
         let q = black_box(brain.query_current());
         let query_us = q0.elapsed().as_secs_f64() * 1_000_000.0;
-        let dist_human_before = distance_to_class(&brain, CLASS_HUMAN);
+        let dist_checkout_before = distance_to_class(&brain, CLASS_CHECKOUT);
 
-        if !q.is_unknown || q.distance <= OOD_THRESHOLD {
+        if !q.is_unknown || q.distance < HAMMING_THRESHOLD {
             return Err(format!(
-                "Act 3 invariant failed: stealth bot not flagged OOD (d={:.4}, unknown={})",
+                "Act 3 invariant failed: shifted rhythm not flagged unfamiliar (d={:.4}, unknown={})",
                 q.distance, q.is_unknown
             )
             .into());
         }
 
-        // Instant self-immunization on first OOD sighting: latch + compile Botnet-A (< 1 us)
-        let t0 = Instant::now();
+        // Latch unfamiliar trace and label it once as Botnet-A.
         brain.latch_ood_candidate();
         brain.teach_latched(CLASS_BOTNET_A, 2);
-        let teach_us = t0.elapsed().as_secs_f64() * 1_000_000.0;
 
         results.push(ActResult {
             spec,
             offsets_us: offsets,
             duration_us,
-            rate_rps,
+            events_per_sec,
             ingest_us,
-            teach_us: Some(teach_us),
             query_us,
             total_us: ingest_us + query_us,
             spikes,
@@ -473,22 +451,21 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
             is_unknown: q.is_unknown,
             best_distance: q.distance,
             surprise: q.surprise,
-            dist_human: dist_human_before,
-            dist_bot: distance_to_class(&brain, CLASS_BOTNET_A),
-            rate_limiter_verdict: "ALLOW (BYPASSED!)",
-            thalam_verdict: "BLOCK (5-sigma OOD+Latch)",
+            dist_checkout: dist_checkout_before,
+            dist_bot: None,
+            thalam_verdict: "Unfamiliar (d >= 0.36) -> label Botnet-A",
             step_hv_hex: step_hex,
-            human_proto_hex: proto_hex_for_class(&brain, CLASS_HUMAN),
+            checkout_proto_hex: proto_hex_for_class(&brain, CLASS_CHECKOUT),
             bot_proto_hex: proto_hex_for_class(&brain, CLASS_BOTNET_A),
         });
     }
 
-    // Act 4: Botnet-A Wave #2 (+/-8% randomized sleep jitter)
+    // Act 4: Next pass of the shifted rhythm (+/-8% variation)
     {
         let spec = ACTS[3];
         let offsets = offsets_from_gaps(&spec.gaps_us);
         let duration_us = offsets[7];
-        let rate_rps = 8.0 / (duration_us as f64 / 1_000_000.0);
+        let events_per_sec = 8.0 / (duration_us as f64 / 1_000_000.0);
         let (ingest_us, spikes, step_hex) =
             play_and_measure_ingest(&mut brain, 360_000_000, &offsets)?;
 
@@ -496,9 +473,9 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
         let q = black_box(brain.query_current());
         let query_us = q0.elapsed().as_secs_f64() * 1_000_000.0;
 
-        if q.is_unknown || q.class_id != CLASS_BOTNET_A || q.distance >= OOD_THRESHOLD {
+        if q.is_unknown || q.class_id != CLASS_BOTNET_A || q.distance >= HAMMING_THRESHOLD {
             return Err(format!(
-                "Act 4 invariant failed: botnet wave #2 not matched as Botnet-A (class={}, d={:.4}, unknown={})",
+                "Act 4 invariant failed: wave #2 not recognised as Botnet-A (class={}, d={:.4}, unknown={})",
                 q.class_id, q.distance, q.is_unknown
             )
             .into());
@@ -508,9 +485,8 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
             spec,
             offsets_us: offsets,
             duration_us,
-            rate_rps,
+            events_per_sec,
             ingest_us,
-            teach_us: None,
             query_us,
             total_us: ingest_us + query_us,
             spikes,
@@ -518,12 +494,11 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
             is_unknown: q.is_unknown,
             best_distance: q.distance,
             surprise: q.surprise,
-            dist_human: distance_to_class(&brain, CLASS_HUMAN),
+            dist_checkout: distance_to_class(&brain, CLASS_CHECKOUT),
             dist_bot: distance_to_class(&brain, CLASS_BOTNET_A),
-            rate_limiter_verdict: "ALLOW (BYPASSED!)",
-            thalam_verdict: "BLOCK -> Botnet-A",
+            thalam_verdict: "Recognised: Botnet-A (d < 0.36)",
             step_hv_hex: step_hex,
-            human_proto_hex: proto_hex_for_class(&brain, CLASS_HUMAN),
+            checkout_proto_hex: proto_hex_for_class(&brain, CLASS_CHECKOUT),
             bot_proto_hex: proto_hex_for_class(&brain, CLASS_BOTNET_A),
         });
     }
@@ -531,42 +506,41 @@ fn run_demo() -> Result<Vec<ActResult>, Box<dyn Error>> {
     Ok(results)
 }
 
+fn fmt_opt_dist(d: Option<f32>) -> String {
+    match d {
+        Some(v) => format!("{v:.4}"),
+        None => String::from("-"),
+    }
+}
+
 fn print_report(results: &[ActResult]) {
     println!(
-        "Thalam 1-Shot Click & API Reflex Shield (0 GPU | #![no_std] | OOD gate d < {OOD_THRESHOLD:.2})"
+        "Thalam Synthetic Checkout Rhythm Demo (8 events in ~1.00 s | threshold d < {HAMMING_THRESHOLD:.2})"
     );
-    println!("{}", "=".repeat(98));
+    println!("{}", "=".repeat(117));
     println!(
-        "{:<21} | {:>9} | {:<18} | {:>8} | {:<25} | {:>10}",
-        "Session", "Rate", "Naive Limiter", "Dist (d)", "Thalam Verdict", "Latency"
+        "{:<21} | {:>7} | {:>10} | {:>11} | {:>11} | {:<40} | {:>12}",
+        "Trace", "Span", "Event Rate", "d(Checkout)", "d(Botnet-A)", "Verdict", "Ingest+Query"
     );
-    println!("{}", "-".repeat(98));
+    println!("{}", "-".repeat(117));
     for r in results {
-        let teach_note = r
-            .teach_us
-            .map(|t| format!(" (+{t:.2} us learn)"))
-            .unwrap_or_default();
         println!(
-            "{:<21} | {:>5.2} /s | {:<18} | {:>8.4} | {:<25} | {:>6.1} us{}",
+            "{:<21} | {:>4} ms | {:>6.2} /s | {:>11} | {:>11} | {:<40} | {:>8.1} us",
             r.spec.session_label,
-            r.rate_rps,
-            r.rate_limiter_verdict,
-            r.best_distance,
+            r.duration_us / 1_000,
+            r.events_per_sec,
+            fmt_opt_dist(r.dist_checkout),
+            fmt_opt_dist(r.dist_bot),
             r.thalam_verdict,
             r.total_us,
-            teach_note,
         );
     }
-    println!("{}", "=".repeat(98));
-    println!("Takeaway:");
+    println!("{}", "=".repeat(117));
     println!(
-        "  - Naive rate limiting sees ~8.0 req/sec on every burst and lets the throttled bot walk right in."
+        "Note: Normalised Hamming distance d crosses {HAMMING_THRESHOLD:.2} when pauses move to different steps;"
     );
     println!(
-        "  - Thalam folds exact inter-event cadence (LogIsiChain) into 10,240-bit space, accepts messy human"
-    );
-    println!(
-        "    timing, catches the stealth bot in microseconds, and self-immunizes against Botnet-A on the spot."
+        "      labeling the unfamiliar trace once via teach_latched() lets Thalam recognise Botnet-A on the next pass."
     );
 }
 
