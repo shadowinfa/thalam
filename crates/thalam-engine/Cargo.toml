@@ -3,6 +3,10 @@ name = "thalam-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Pure-Rust no_std closed-loop Thalam orchestrator wiring sLTC, Temporal Bridge, and Associative Memory"
 
 [dependencies]

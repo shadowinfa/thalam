@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Criterion SIMD microbenchmarks for Thalam"
+publish = false
 
 [dependencies]
 thalam-hv.workspace = true

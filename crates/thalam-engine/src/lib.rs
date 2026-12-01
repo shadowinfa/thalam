@@ -12,9 +12,16 @@
 //! - Zero-allocation `#![no_std]` prototype bank persistence (`save_prototypes` / `load_prototypes`)
 
 use libm::{expf, log2f};
-use thalam_hv::{HyperVec, LeakyBundler, LevelBasis, WORDS};
-use thalam_liquid::{LiquidError, LiquidNetwork, NO_TIMESTAMP};
-use thalam_memory::{AssociativeMemory, DEFAULT_OOD_THRESHOLD, MemoryCodecError, QueryMatch};
+pub use thalam_hv as hv;
+pub use thalam_hv::{DIM, HyperVec, LeakyBundler, LevelBasis, WORDS};
+pub use thalam_liquid as liquid;
+use thalam_liquid::NO_TIMESTAMP;
+pub use thalam_liquid::{LiquidError, LiquidNetwork, LiquidNeuron, MAX_MODULATOR_GAIN, Synapse};
+pub use thalam_memory as memory;
+pub use thalam_memory::{
+    ALL_ROUTES_MASK, AssociativeMemory, BitSlicedSlot, DEFAULT_OOD_THRESHOLD, MemoryCodecError,
+    QueryMatch,
+};
 
 const NEURON_BASIS_SEED: u64 = 0x517C_C1B7_2722_0A95;
 const TIME_BASIS_SEED: u64 = 0x243F_6A88_85A3_08D3;

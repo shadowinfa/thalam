@@ -3,6 +3,10 @@ name = "thalam-liquid"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Pure-Rust no_std event-driven Spiking Liquid Time-Constant (sLTC) core with 3-factor STDP"
 
 [dependencies]

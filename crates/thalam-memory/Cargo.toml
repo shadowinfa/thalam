@@ -3,7 +3,14 @@ name = "thalam-memory"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Pure-Rust no_std 4-bit bit-sliced SIMD associative memory, 5-sigma OOD detector, and 1-shot online learner"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = []

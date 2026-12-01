@@ -15,15 +15,17 @@ version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/shadowinfa/thalam"
+keywords = ["no_std", "hdc", "spiking", "simd", "neuromorphic"]
+categories = ["no-std", "embedded", "science", "algorithms"]
 
 [workspace.dependencies]
 libm = "0.2"
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 wasm-bindgen = "0.2"
-thalam-hv = { path = "crates/thalam-hv" }
-thalam-liquid = { path = "crates/thalam-liquid" }
-thalam-memory = { path = "crates/thalam-memory" }
-thalam-engine = { path = "crates/thalam-engine" }
+thalam-hv = { version = "0.2.0", path = "crates/thalam-hv" }
+thalam-liquid = { version = "0.2.0", path = "crates/thalam-liquid" }
+thalam-memory = { version = "0.2.0", path = "crates/thalam-memory" }
+thalam-engine = { version = "0.2.0", path = "crates/thalam-engine" }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

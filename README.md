@@ -39,10 +39,10 @@ For a source build, run `cargo build --release -p thalam-ffi` and `python -m pip
 
 ## Rust quick start
 
-Add the engine to your application from the same source revision used for this example:
+Add the engine crate to your application:
 
 ```sh
-cargo add thalam-engine --git https://github.com/shadowinfa/thalam --rev 8420843eaf4c3494304d583280582eeef4904296
+cargo add thalam-engine
 ```
 
 This example uses the Python rhythm preset’s encoding and timing parameters. The type parameters bound the neuron, synapse, queue, class and time-level capacities at compile time.
