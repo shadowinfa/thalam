@@ -6,7 +6,21 @@
 
 The Rust core combines a spiking network with 10,240-bit hyperdimensional vectors and runs without a GPU. Embed the `no_std` engine in a Rust application, or use the Python bindings to replay recordings, teach prototypes and inspect match distances. Both interfaces run the same native engine.
 
-[Python quick start](#python-quick-start) · [Rust quick start](#rust-quick-start) · [Benchmarks](#observed-benchmarks)
+[Live showcase](#1-shot-bot-shield-showcase) · [Python quick start](#python-quick-start) · [Rust quick start](#rust-quick-start) · [Benchmarks](#observed-benchmarks)
+
+## 1-Shot Bot Shield Showcase
+
+<p align="center"><img src="assets/bot_shield_reel.gif" width="840" alt="Thalam 1-shot human vs stealth bot reflex shield showcase"></p>
+
+Teach Thalam **1 organic human checkout burst** (`< 2 µs`, zero dataset, zero GPU), and messy human replays (`±10%` jitter) pass cleanly. When a throttled stealth bot sends the **exact same `8.0 req/sec`**—fooling a rate limiter (`200 OK`)—Thalam catches its synthetic microsecond cadence (`5σ OOD`) and 1-shot latches it on the spot (`latch_ood_candidate` + `teach_latched`) so the next wave is caught and named `Botnet-A` with zero redeploy:
+
+```sh
+# Run the showcase directly in Rust
+cargo run --release -p thalam-engine --example bot_shield
+
+# Or run the same scenario via Python bindings
+cargo build --release -p thalam-ffi && python3 examples/bot_shield.py
+```
 
 ## Python quick start
 
