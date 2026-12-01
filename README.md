@@ -108,6 +108,51 @@ cd ui && pnpm install && pnpm dev
 
 ---
 
+## References
+
+Thalam builds upon and synthesizes work across hyperdimensional computing, continuous-time spiking dynamics, neuromodulated plasticity, and sensorimotor neuroscience:
+
+### Hyperdimensional Computing (HDC / VSA)
+- **Kanerva, P.** (1996). *Binary Spatter-Coding of Ordered K-Tuples.* In *Artificial Neural Networks — ICANN 96*, Lecture Notes in Computer Science, vol. 1112, pp. 869–873. Springer.
+- **Kanerva, P.** (2009). *Hyperdimensional Computing: An Introduction to Computing in Distributed Representation with High-Dimensional Random Vectors.* Cognitive Computation, 1(2), 139–159. https://doi.org/10.1007/s12559-009-9009-8
+- **Kleyko, D., Rachkovskij, D. A., Osipov, E., & Rahimi, A.** (2022). *A Survey on Hyperdimensional Computing aka Vector Symbolic Architectures, Part I: Models and Data Transformations.* ACM Computing Surveys, 55(6), Article 130, 1–40. https://doi.org/10.1145/3538531
+
+### Continuous-Time Liquid & Adaptive Spiking Dynamics
+- **Hasani, R., Lechner, M., Amini, A., Rus, D., & Grosu, R.** (2021). *Liquid Time-constant Networks.* Proceedings of the AAAI Conference on Artificial Intelligence (AAAI-21), 35(9), 7657–7666. https://doi.org/10.1609/aaai.v35i9.16936
+- **Hasani, R., Lechner, M., Amini, A., Liebenwein, L., Ray, A., Tschaikowski, M., Teschl, G., & Rus, D.** (2022). *Closed-form continuous-time neural networks.* Nature Machine Intelligence, 4(11), 992–1003. https://doi.org/10.1038/s42256-022-00556-7
+- **Yin, B., Corradi, F., & Bohté, S. M.** (2023). *Accurate online training of dynamical spiking neural networks through Forward Propagation Through Time.* Nature Machine Intelligence, 5(5), 518–527. https://doi.org/10.1038/s42256-023-00650-4
+- **Bellec, G., Salaj, D., Subramoney, A., Legenstein, R., & Maass, W.** (2018). *Long short-term memory and Learning-to-learn in networks of spiking neurons.* Advances in Neural Information Processing Systems (NeurIPS 2018), 31, 795–805. https://arxiv.org/abs/1803.09574
+
+### Three-Factor Neuromodulated Plasticity (STDP)
+- **Frémaux, N., & Gerstner, W.** (2016). *Neuromodulated Spike-Timing-Dependent Plasticity, and Theory of Three-Factor Learning Rules.* Frontiers in Neural Circuits, 9, Article 85. https://doi.org/10.3389/fncir.2015.00085
+- **Gerstner, W., Lehmann, M., Liakoni, V., Corneil, D., & Brea, J.** (2018). *Eligibility Traces and Plasticity on Behavioral Time Scales: Experimental Support of NeoHebbian Three-Factor Learning Rules.* Frontiers in Neural Circuits, 12, Article 53. https://doi.org/10.3389/fncir.2018.00053
+
+### SNN–HDC Hybrid Architectures & OOD Detection
+- **Zou, Z., Alimohamadi, H., Zakeri, A., Imani, F., Kim, Y., Najafi, M. H., & Imani, M.** (2022). *Memory-inspired spiking hyperdimensional network for robust online learning.* Scientific Reports, 12, Article 7641. https://doi.org/10.1038/s41598-022-11073-3
+- **Kinavuidi, C., Peres, L., & Rhodes, O.** (2026). *Hyperdimensional decoding of spiking neural networks.* Neuromorphic Computing and Engineering, 6(1), 014021. https://doi.org/10.1088/2634-4386/ae4f1e
+
+### Efference Copy & Corollary Discharge
+- **von Holst, E., & Mittelstaedt, H.** (1950). *Das Reafferenzprinzip (Wechselwirkungen zwischen Zentralnervensystem und Peripherie).* Naturwissenschaften, 37(20), 464–476. https://doi.org/10.1007/BF00622503
+- **Crapse, T. B., & Sommer, M. A.** (2008). *Corollary discharge across the animal kingdom.* Nature Reviews Neuroscience, 9(8), 587–600. https://doi.org/10.1038/nrn2457
+
+---
+
+## Citation
+
+If you use **Thalam** in research or production systems, please cite it as:
+
+```bibtex
+@software{thalam2026,
+  author  = {Joshua Tracey},
+  title   = {Thalam: Pure-Rust Liquid-Spiking Hyperdimensional Computing Runtime},
+  year    = {2026},
+  url     = {https://github.com/shadowinfa/thalam},
+  license = {MIT OR Apache-2.0}
+}
+```
+
+---
+
 ## License
 
 Dual-licensed under **MIT OR Apache-2.0**.
