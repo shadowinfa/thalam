@@ -35,16 +35,37 @@ impl HyperVec {
     }
 
     /// Deterministic SplitMix64 orthogonal basis generator (no `std` RNG needed).
-    pub fn from_seed(mut seed: u64) -> Self {
+    pub fn from_seed(seed: u64) -> Self {
+        Self::from_seed_const(seed)
+    }
+
+    /// `const`-compatible SplitMix64 orthogonal basis generator for compile-time FPE bases.
+    #[must_use]
+    pub const fn from_seed_const(mut seed: u64) -> Self {
         let mut words = [0u64; WORDS];
-        for w in &mut words {
+        let mut i = 0usize;
+        while i < WORDS {
             seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
             let mut z = seed;
             z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            *w = z ^ (z >> 31);
+            words[i] = z ^ (z >> 31);
+            i += 1;
         }
         Self { words }
+    }
+
+    /// `const`-compatible bitwise XOR binding (`self ⊗ other`) for compile-time FPE bases.
+    #[inline]
+    #[must_use]
+    pub const fn bind_const(&self, other: &Self) -> Self {
+        let mut out = [0u64; WORDS];
+        let mut i = 0usize;
+        while i < WORDS {
+            out[i] = self.words[i] ^ other.words[i];
+            i += 1;
+        }
+        Self { words: out }
     }
 
     /// Bitwise NOT across all 10,240 bits.
@@ -187,6 +208,54 @@ impl HyperVec {
         self.hamming_bits(other) as f32 / (DIM as f32)
     }
 
+    /// Normalized Hamming similarity in `[0.0, 1.0]` (`1.0` = identical, `0.50` = orthogonal).
+    #[inline]
+    pub fn similarity(&self, other: &Self) -> f32 {
+        (1.0 - self.distance(other)).clamp(0.0, 1.0)
+    }
+
+    /// Flip `count` contiguous bits starting at `start_bit` using word-level `u64` masks.
+    ///
+    /// Designed for continuous Fractional Power Encoding (FPE) in `#![no_std]` without LUTs.
+    #[inline]
+    pub fn flip_bit_range(&mut self, start_bit: usize, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let end_bit = (start_bit + count).min(DIM);
+        if start_bit >= end_bit {
+            return;
+        }
+        let first_word = start_bit / 64;
+        let last_word = (end_bit - 1) / 64;
+        let first_off = start_bit % 64;
+        let last_off = (end_bit - 1) % 64;
+
+        if first_word == last_word {
+            let hi_mask = if last_off == 63 {
+                u64::MAX
+            } else {
+                (1u64 << (last_off + 1)) - 1
+            };
+            let lo_mask = u64::MAX << first_off;
+            self.words[first_word] ^= hi_mask & lo_mask;
+            return;
+        }
+
+        self.words[first_word] ^= u64::MAX << first_off;
+        let mut w = first_word + 1;
+        while w < last_word {
+            self.words[w] ^= u64::MAX;
+            w += 1;
+        }
+        let tail_mask = if last_off == 63 {
+            u64::MAX
+        } else {
+            (1u64 << (last_off + 1)) - 1
+        };
+        self.words[last_word] ^= tail_mask;
+    }
+
     /// Inject synthetic bit-flip noise for fault-tolerance chaos testing (`0.0..=1.0`).
     pub fn corrupt_bits(&mut self, flip_ratio: f32, mut seed: u64) {
         let clamped = flip_ratio.clamp(0.0, 1.0);
@@ -282,6 +351,99 @@ impl<const LEVELS: usize> LevelBasis<LEVELS> {
     #[inline]
     pub fn level(&self, idx: usize) -> &HyperVec {
         &self.levels[idx.min(LEVELS - 1)]
+    }
+}
+
+/// 64-lane bit-parallel 4-bit saturating hypervector bundler (`5,120 B`, `align(64)`).
+///
+/// Replaces `20 KiB` scalar `i16` accumulators with 4 bitplanes (`[0..=15]`, midpoint `8`)
+/// so all 10,240 dimensions bundle 64 bits per instruction with zero scalar bit loops.
+#[repr(C, align(64))]
+#[derive(Clone, Copy, Debug)]
+pub struct BitSlicedBundler {
+    planes: [[u64; WORDS]; 4],
+}
+
+impl Default for BitSlicedBundler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BitSlicedBundler {
+    /// Construct an empty bundler initialized at neutral midpoint `8` (`0b1000`).
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            planes: [[0u64; WORDS], [0u64; WORDS], [0u64; WORDS], [!0u64; WORDS]],
+        }
+    }
+
+    /// Reset all 10,240 counters to neutral midpoint `8`.
+    #[inline]
+    pub fn reset(&mut self) {
+        self.planes[0].fill(0);
+        self.planes[1].fill(0);
+        self.planes[2].fill(0);
+        self.planes[3].fill(!0u64);
+    }
+
+    /// Accumulate one binary hypervector (`+1` for `1`-bits, `-1` for `0`-bits, clamped `0..=15`).
+    #[inline]
+    pub fn add(&mut self, hv: &HyperVec) {
+        let mut w = 0usize;
+        while w < WORDS {
+            let v = hv.words[w];
+            let mut s0 = self.planes[0][w];
+            let mut s1 = self.planes[1][w];
+            let mut s2 = self.planes[2][w];
+            let mut s3 = self.planes[3][w];
+
+            let inc = v & !(s0 & s1 & s2 & s3);
+            let dec = (!v) & (s0 | s1 | s2 | s3);
+
+            let c0 = s0 & inc;
+            s0 ^= inc;
+            let c1 = s1 & c0;
+            s1 ^= c0;
+            let c2 = s2 & c1;
+            s2 ^= c1;
+            s3 ^= c2;
+
+            let b0 = (!s0) & dec;
+            s0 ^= dec;
+            let b1 = (!s1) & b0;
+            s1 ^= b0;
+            let b2 = (!s2) & b1;
+            s2 ^= b1;
+            s3 ^= b2;
+
+            self.planes[0][w] = s0;
+            self.planes[1][w] = s1;
+            self.planes[2][w] = s2;
+            self.planes[3][w] = s3;
+            w += 1;
+        }
+    }
+
+    /// Accumulate `hv` with integer weight `weight` (clamped to `15`).
+    #[inline]
+    pub fn add_weighted(&mut self, hv: &HyperVec, weight: u8) {
+        let count = weight.min(15);
+        let mut k = 0u8;
+        while k < count {
+            self.add(hv);
+            k += 1;
+        }
+    }
+
+    /// Binarize to a `10,240`-bit [`HyperVec`] (MSB plane `counter >= 8`).
+    #[inline]
+    #[must_use]
+    pub const fn finalize(&self) -> HyperVec {
+        HyperVec {
+            words: self.planes[3],
+        }
     }
 }
 
@@ -437,5 +599,25 @@ mod tests {
         bundler.bundle(&b, 1);
         let snap = bundler.binarize();
         assert_eq!(snap, a);
+    }
+
+    #[test]
+    fn test_bit_sliced_bundler_majority_and_saturation() {
+        let mut b = BitSlicedBundler::new();
+        let x = HyperVec::from_seed_const(101);
+        let y = HyperVec::from_seed_const(202);
+        b.add_weighted(&x, 5);
+        b.add_weighted(&y, 2);
+        assert_eq!(b.finalize(), x);
+    }
+
+    #[test]
+    fn test_flip_bit_range_and_const_fpe_bases() {
+        const BASE: HyperVec =
+            HyperVec::from_seed_const(11).bind_const(&HyperVec::from_seed_const(22));
+        let mut v = BASE;
+        v.flip_bit_range(60, 200);
+        assert_eq!(BASE.hamming_bits(&v), 200);
+        assert!((BASE.similarity(&v) - (1.0 - 200.0 / DIM as f32)).abs() < 1e-6);
     }
 }

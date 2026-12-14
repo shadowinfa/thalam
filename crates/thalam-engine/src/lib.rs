@@ -538,6 +538,14 @@ impl<const N: usize, const E: usize, const Q: usize, const CLASSES: usize, const
         self.ood_streak = 0;
     }
 
+    /// 1-Shot online teaching of an external 10,240-bit hypervector as `class_id`
+    /// in the active efference route.
+    #[inline]
+    pub fn teach_hv(&mut self, class_id: u16, hv: &HyperVec, weight: u8) {
+        self.memory
+            .learn_for_route(class_id, self.active_route_id, hv, weight);
+    }
+
     /// Latch the current working-memory hypervector and efference route at anomaly onset so
     /// outcome-gated plasticity can compile the pre-mitigation state after verification.
     pub fn latch_ood_candidate(&mut self) {
@@ -666,6 +674,14 @@ impl<const N: usize, const E: usize, const Q: usize, const CLASSES: usize, const
         let mut q = self
             .memory
             .query_for_route(&self.current_hv, self.active_route_id);
+        q.surprise += self.decayed_external_surprise(self.last_event_us);
+        q
+    }
+
+    /// Query associative memory against an external 10,240-bit hypervector in the active route.
+    #[inline]
+    pub fn query_hv(&self, hv: &HyperVec) -> QueryMatch {
+        let mut q = self.memory.query_for_route(hv, self.active_route_id);
         q.surprise += self.decayed_external_surprise(self.last_event_us);
         q
     }
@@ -807,4 +823,26 @@ fn ge_threshold_mask(s0: u64, s1: u64, s2: u64, s3: u64, thresh: u8) -> u64 {
     let b3 = ((!s2) & t2) | (((!s2) | t2) & b2);
     let b4 = ((!s3) & t3) | (((!s3) | t3) & b3);
     !b4
+}
+
+#[cfg(test)]
+mod hv_seam_tests {
+    use super::*;
+
+    #[test]
+    fn test_teach_hv_and_query_hv_roundtrip() {
+        let mut engine = ThalamEngine::<8, 4, 2, 16, 8>::new(EngineConfig::default());
+        let h1 = HyperVec::from_seed_const(101);
+        let h2 = HyperVec::from_seed_const(202);
+        engine.teach_hv(1, &h1, 2);
+        engine.teach_hv(2, &h2, 2);
+
+        let m1 = engine.query_hv(&h1);
+        assert!(!m1.is_unknown);
+        assert_eq!(m1.class_id, 1);
+
+        let m2 = engine.query_hv(&h2);
+        assert!(!m2.is_unknown);
+        assert_eq!(m2.class_id, 2);
+    }
 }

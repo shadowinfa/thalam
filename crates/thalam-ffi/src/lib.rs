@@ -346,6 +346,60 @@ pub unsafe extern "C" fn thalam_query_current(
     0
 }
 
+/// 1-Shot teach an external `10,240`-bit hypervector (`160` `u64` words) as `class_id`.
+///
+/// # Safety
+/// `handle` must be valid, and `words_ptr` must point to `words_len` readable `u64`s (`words_len == 160`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_teach_hv(
+    handle: *mut ThalamHandle,
+    class_id: u16,
+    words_ptr: *const u64,
+    words_len: usize,
+    weight: u8,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    if words_ptr.is_null() || words_len != thalam_hv::WORDS {
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts(words_ptr, thalam_hv::WORDS) };
+    let mut words = [0u64; thalam_hv::WORDS];
+    words.copy_from_slice(slice);
+    let hv = thalam_hv::HyperVec { words };
+    h.engine.teach_hv(class_id, &hv, weight.max(1));
+    0
+}
+
+/// Query associative memory against an external `10,240`-bit hypervector (`160` `u64` words).
+///
+/// # Safety
+/// `handle`, `out`, and `words_ptr` (`words_len == 160`) must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thalam_query_hv(
+    handle: *const ThalamHandle,
+    words_ptr: *const u64,
+    words_len: usize,
+    out: *mut ThalamQueryMatch,
+) -> i32 {
+    let Some(h) = (unsafe { handle.as_ref() }) else {
+        return -1;
+    };
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return -1;
+    };
+    if words_ptr.is_null() || words_len != thalam_hv::WORDS {
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts(words_ptr, thalam_hv::WORDS) };
+    let mut words = [0u64; thalam_hv::WORDS];
+    words.copy_from_slice(slice);
+    let hv = thalam_hv::HyperVec { words };
+    *dst = h.engine.query_hv(&hv).into();
+    0
+}
+
 /// Query associative memory and update debounced regime / OOD / dwell state (`TemporalSignal`).
 ///
 /// # Safety

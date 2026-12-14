@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 thalam-engine.workspace = true
+thalam-hv.workspace = true
 thalam-liquid.workspace = true
 thalam-memory.workspace = true
 

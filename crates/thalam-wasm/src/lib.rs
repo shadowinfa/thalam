@@ -332,6 +332,36 @@ impl WasmThalam {
         self.sync_telemetry();
     }
 
+    /// 1-Shot teach an external `10,240`-bit hypervector (`320` little-endian `u32` words) into `class_id`.
+    pub fn teach_hv_u32(&mut self, class_id: u16, words_u32: &[u32], weight: u8) -> bool {
+        if words_u32.len() != WORDS * 2 {
+            return false;
+        }
+        let mut words = [0u64; WORDS];
+        for i in 0..WORDS {
+            words[i] = u64::from(words_u32[i * 2]) | (u64::from(words_u32[i * 2 + 1]) << 32);
+        }
+        let hv = thalam_hv::HyperVec { words };
+        self.engine.teach_hv(class_id, &hv, weight.max(1));
+        self.sync_telemetry();
+        true
+    }
+
+    /// Query associative memory against an external `10,240`-bit hypervector (`320` `u32` words),
+    /// updating `last_match` telemetry (`class_id`, `distance`, `is_unknown`, `surprise`).
+    pub fn query_hv_u32(&mut self, words_u32: &[u32]) -> bool {
+        if words_u32.len() != WORDS * 2 {
+            return false;
+        }
+        let mut words = [0u64; WORDS];
+        for i in 0..WORDS {
+            words[i] = u64::from(words_u32[i * 2]) | (u64::from(words_u32[i * 2 + 1]) << 32);
+        }
+        let hv = thalam_hv::HyperVec { words };
+        self.last_match = self.engine.query_hv(&hv);
+        true
+    }
+
     /// Set exact RAM bit-corruption ratio (`0.0..=0.45`) across all active prototypes.
     pub fn set_corruption_ratio(&mut self, ratio: f32) {
         let clamped = ratio.clamp(0.0, 0.45);

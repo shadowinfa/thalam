@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "thalam-bench"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "thalam-engine",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "thalam-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libm",
  "thalam-hv",
@@ -377,34 +377,35 @@ dependencies = [
 
 [[package]]
 name = "thalam-ffi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thalam-engine",
+ "thalam-hv",
  "thalam-liquid",
  "thalam-memory",
 ]
 
 [[package]]
 name = "thalam-hv"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "thalam-liquid"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "thalam-memory"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thalam-hv",
 ]
 
 [[package]]
 name = "thalam-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thalam-engine",
  "thalam-hv",
