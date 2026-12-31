@@ -8,10 +8,29 @@
 //!   class slot). `planes[3]` (MSB, value `>= 8`) **is** the live binarized `HyperVec`, eliminating
 //!   any separate `cached_hv` or `binarize()` pass.
 //! - **Optional (`feature = "alloc"`, Option B):** `ExactAssociativeMemory` backed by heap-boxed
-//!   `[i16; 10_240]` `LeakyBundler` slots for exact high-sample offline workloads ($N \le 32\text{k}$).
+//!   `[i16; 10_240]` `LeakyBundler` slots for exact high-sample offline workloads ($N \le 32\text{k}$),
+//!   and [`MihAssociativeIndex`] (8-band MIH + [`Sketch128`]) for large class counts.
+//!
+//! ```
+//! use thalam_hv::HyperVec;
+//! use thalam_memory::{AssociativeMemory, DEFAULT_OOD_THRESHOLD};
+//!
+//! let mut mem = Box::new(AssociativeMemory::<8>::new(DEFAULT_OOD_THRESHOLD));
+//! let proto = HyperVec::from_seed_const(7);
+//! mem.learn(3, &proto, 2);
+//! let m = mem.query(&proto);
+//! assert_eq!(m.class_id, 3);
+//! assert!(!m.is_unknown);
+//! ```
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
+
+pub mod mih;
+
+pub use mih::Sketch128;
+#[cfg(feature = "alloc")]
+pub use mih::{MihAssociativeIndex, MihPrototype};
 
 use thalam_hv::{DIM, HyperVec, WORDS};
 
@@ -154,8 +173,10 @@ impl BitSlicedSlot {
 
 /// Fixed-capacity `#![no_std]` associative memory backed by 4-bit bit-sliced slots.
 ///
-/// - `MAX_CLASSES = 32` -> ~164 KB
-/// - `MAX_CLASSES = 64` -> ~328 KB
+/// Exact static size is `MAX_CLASSES * 5,184 B` (e.g. `32` ≈ `162 KiB`, `64` ≈ `324 KiB`).
+/// For large class counts (`> 64`) on `alloc` targets, prefer [`MihAssociativeIndex`] or
+/// `ExactAssociativeMemory` (heap-allocated). On stack-constrained hosts, wrap `new()` in
+/// `Box::new(...)` or place it in `static` storage.
 pub struct AssociativeMemory<const MAX_CLASSES: usize> {
     slots: [BitSlicedSlot; MAX_CLASSES],
     pub ood_threshold: f32,

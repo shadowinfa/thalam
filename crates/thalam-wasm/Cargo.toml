@@ -2,7 +2,10 @@
 name = "thalam-wasm"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 description = "WASM SIMD128 + zero-copy linear-memory telemetry bridge for Thalam"
 publish = false
 

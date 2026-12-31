@@ -2,8 +2,10 @@
 name = "thalam-ffi"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "C ABI shared library for Thalam (used by Python, C, Go, and edge FFI bindings)"
 publish = false
 

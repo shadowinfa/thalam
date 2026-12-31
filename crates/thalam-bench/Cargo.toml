@@ -2,7 +2,10 @@
 name = "thalam-bench"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 description = "Criterion SIMD microbenchmarks for Thalam"
 publish = false
 

@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-and-python:
+    name: Rust & Python SDK Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: riscv32imac-unknown-none-elf,wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy (--all-features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Run workspace tests (--all-features + doc-tests)
+        run: cargo test --workspace --all-features
+
+      - name: Check rustdoc
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --all-features
+
+      - name: Verify bare-metal #![no_std] build (RISC-V)
+        run: >
+          cargo check
+          -p thalam-hv -p thalam-liquid -p thalam-memory -p thalam-engine
+          --target riscv32imac-unknown-none-elf
+
+      - name: Verify WASM target build
+        run: cargo check -p thalam-wasm --target wasm32-unknown-unknown
+
+      - name: Build thalam-ffi (release)
+        run: cargo build --release -p thalam-ffi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit tests
+        env:
+          PYTHONPATH: python
+        run: python -m unittest discover -s python/tests -v
+
+      - name: Run bot_shield examples (Rust & Python)
+        run: |
+          cargo run --release -p thalam-engine --example bot_shield
+          python examples/bot_shield.py

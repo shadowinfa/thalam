@@ -10,6 +10,17 @@
 //! - Efference copy route conditioning (`set_efference_route` / `mirror_class_to_routes`)
 //! - Debounced regime & dwell telemetry (`TemporalSignal`, `calibrate_baseline`)
 //! - Zero-allocation `#![no_std]` prototype bank persistence (`save_prototypes` / `load_prototypes`)
+//!
+//! ```
+//! use thalam_engine::{EngineConfig, HyperVec, ThalamEngine};
+//!
+//! let mut engine = Box::new(ThalamEngine::<16, 64, 32, 8, 16>::new(EngineConfig::default()));
+//! let hv = HyperVec::from_seed_const(42);
+//! engine.teach_hv(5, &hv, 2);
+//! let m = engine.query_hv(&hv);
+//! assert_eq!(m.class_id, 5);
+//! assert!(!m.is_unknown);
+//! ```
 
 use libm::{expf, log2f};
 pub use thalam_hv as hv;
@@ -469,7 +480,7 @@ impl<const N: usize, const E: usize, const Q: usize, const CLASSES: usize, const
                 ^ (c as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         }
 
-        let need_tie = k.is_multiple_of(2);
+        let need_tie = (k & 1) == 0;
         let total_inputs = if need_tie { k + 1 } else { k };
         let threshold = (total_inputs / 2) + 1;
         let mut tie_state = self.config.seed ^ BUNDLER_SEED;

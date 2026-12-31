@@ -2,6 +2,14 @@
 
 //! `thalam-liquid`: Pure-Rust `#![no_std]` event-driven Spiking Liquid Time-Constant (`sLTC`)
 //! neural core with CSR sparse connectivity, bounded spike scheduler, and 3-factor STDP.
+//!
+//! ```
+//! use thalam_liquid::LiquidNeuron;
+//!
+//! let mut neuron = LiquidNeuron::default_at(0);
+//! let fired = neuron.receive_input(1_000, 3.0);
+//! assert!(fired);
+//! ```
 
 pub mod queue;
 

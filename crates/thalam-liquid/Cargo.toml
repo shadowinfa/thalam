@@ -2,8 +2,11 @@
 name = "thalam-liquid"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/thalam-liquid"
 readme = "../../README.md"
 keywords.workspace = true
 categories.workspace = true

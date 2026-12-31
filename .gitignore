@@ -1,22 +1,13 @@
-# Rust
-/target/
-**/*.rs.bk
+# OS artifacts
+.DS_Store
 
-# Python
-/dist/
+# Rust build artifacts
+/target/
+**/target/
+
+# Python artifacts
 **/__pycache__/
 *.pyc
+dist/
 .venv*/
-
-# Frontend / pnpm
-.pnpm-store/
-ui/node_modules/
-ui/dist/
-ui/src/wasm/
-
-# OS / Editor
-.DS_Store
-*.swp
-*.swo
-.vscode/
-.idea/
+*.egg-info/

@@ -187,6 +187,44 @@ class TestThalamPythonWrapper(unittest.TestCase):
                     break
             self.assertTrue(caught)
 
+    def test_teach_hv_and_query_hv_roundtrip_and_validation(self) -> None:
+        from thalam import HV_WORDS
+
+        def make_hv(seed: int) -> list[int]:
+            state = seed & 0xFFFF_FFFF_FFFF_FFFF
+            words: list[int] = []
+            for _ in range(HV_WORDS):
+                state = (state + 0x9E37_79B9_7F4A_7C15) & 0xFFFF_FFFF_FFFF_FFFF
+                z = state
+                z = ((z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9) & 0xFFFF_FFFF_FFFF_FFFF
+                z = ((z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB) & 0xFFFF_FFFF_FFFF_FFFF
+                words.append((z ^ (z >> 31)) & 0xFFFF_FFFF_FFFF_FFFF)
+            return words
+
+        hv1 = make_hv(101)
+        hv2 = make_hv(202)
+        unseen = make_hv(303)
+
+        with ThalamEngine(EngineConfig()) as brain:
+            brain.teach_hv(7, hv1, weight=2)
+            brain.teach_hv(9, hv2, weight=2)
+
+            m1 = brain.query_hv(hv1)
+            self.assertFalse(m1.is_unknown)
+            self.assertEqual(m1.class_id, 7)
+            self.assertLess(m1.distance, 1e-6)
+
+            m2 = brain.query_hv(hv2)
+            self.assertFalse(m2.is_unknown)
+            self.assertEqual(m2.class_id, 9)
+
+            self.assertTrue(brain.query_hv(unseen).is_unknown)
+
+            with self.assertRaises(ValueError):
+                brain.teach_hv(1, [0] * 10)
+            with self.assertRaises(ValueError):
+                brain.query_hv([0] * 10)
+
 
 if __name__ == "__main__":
     unittest.main()

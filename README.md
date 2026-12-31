@@ -35,7 +35,7 @@ Each input is a `(channel, value, timestamp_us)` event. The channel identifies t
 With Python 3.9+ on a platform with a published wheel, install the bindings and bundled native runtime:
 
 ```sh
-python -m pip install "thalam==0.2.0"
+python -m pip install "thalam==1.0.0"
 ```
 
 In a Python session or script, teach one rhythm as class 7 and replay it at a later timestamp. Then reverse the spacing between events and inspect the result.
@@ -146,37 +146,39 @@ Each timed trial resets the window, ingests eight events and looks up the closes
 
 | Crate / Package | `#![no_std]` | Description |
 | :--- | :---: | :--- |
-| `crates/thalam-hv` | Yes | 10,240-bit cache-aligned `HyperVec` (NEON/AVX2/WASM SIMD128), `LevelBasis`, `LeakyBundler` |
+| `crates/thalam-hv` | Yes | 10,240-bit cache-aligned `HyperVec` (NEON/AVX2/WASM SIMD128), `LevelBasis`, zero-bias `BitSlicedBundler`, `LeakyBundler` |
 | `crates/thalam-liquid` | Yes | Event-driven `LiquidNeuron` (`sLTC`), bounded `EventQueue`, CSR `LiquidNetwork`, 3-factor STDP |
-| `crates/thalam-memory` | Yes | 4-bit bit-sliced `AssociativeMemory` (`planes[3]` = live prototype) + optional `alloc` exact store |
-| `crates/thalam-engine` | Yes | Closed-loop `ThalamEngine` orchestrator + chaos/recall proof suite |
+| `crates/thalam-memory` | Yes | 4-bit bit-sliced `AssociativeMemory` (`planes[3]` = live prototype) + `Sketch128` + optional `alloc` `MihAssociativeIndex` & `ExactAssociativeMemory` |
+| `crates/thalam-engine` | Yes | Closed-loop `ThalamEngine` orchestrator (`teach_current`, `query_current`, `teach_hv`, `query_hv`) + chaos/recall proof suite |
 | `crates/thalam-bench` | — | Criterion SIMD microbenchmarks |
-| `crates/thalam-wasm` | — | `wasm32` (`+simd128`) zero-copy linear-memory telemetry bridge (`~22 KB` gzipped) |
-| `crates/thalam-ffi` | — | Native C interface used by the Python bindings |
-| `python/thalam` | — | Python API for single-event and batch ingestion, classification and prototype persistence |
-| `ui/` | — | SolidJS + TypeScript + WebGPU "Living Connectome & Hypercube" Observatory |
+| `crates/thalam-wasm` | — | Standalone `wasm32` (`+simd128`) zero-copy linear-memory telemetry bridge (`teach_hv_u32` / `query_hv_u32`) |
+| `crates/thalam-ffi` | — | Native C interface used by the Python bindings (`thalam_teach_hv` / `thalam_query_hv`) |
+| `python/thalam` | — | Python API for single-event/batch ingestion, raw `teach_hv`/`query_hv` classification, and prototype persistence |
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ---
 
 ## Building and testing
 
 ```bash
-# Check formatting, lint the workspace and run the tests
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+# Check formatting, lint the workspace, and run all tests + doc-tests
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 
-# Verify bare-metal #![no_std] compilation (RISC-V)
+# Verify bare-metal #![no_std] (RISC-V) and WASM compilation
 cargo check -p thalam-hv -p thalam-liquid -p thalam-memory -p thalam-engine \
   --target riscv32imac-unknown-none-elf
+cargo check -p thalam-wasm --target wasm32-unknown-unknown
 
 # Run Criterion SIMD benchmarks
 cargo bench -p thalam-bench --bench core_bench
 
-# Build WASM SIMD128 bundle + launch WebGPU Observatory (http://localhost:5173)
-RUSTFLAGS="-C target-feature=+simd128" wasm-pack build crates/thalam-wasm \
-  --target web --release --out-dir ../../ui/src/wasm
-cd ui && pnpm install && pnpm dev
+# Build native FFI library & run Python tests
+cargo build --release -p thalam-ffi
+PYTHONPATH=python python3 -m unittest discover -s python/tests -v
 ```
 
 ---

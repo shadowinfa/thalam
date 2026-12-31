@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Sequence
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
+
+HV_WORDS = 160
 
 EncodingMode = Literal["phase", "isi-chain", "channel-stream"]
 
@@ -276,6 +278,23 @@ def _load_lib(lib_path: str | Path | None = None) -> ctypes.CDLL:
 
     lib.thalam_query_current.argtypes = [ctypes.c_void_p, ctypes.POINTER(_CQueryMatch)]
     lib.thalam_query_current.restype = ctypes.c_int32
+
+    lib.thalam_teach_hv.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint16,
+        ctypes.POINTER(ctypes.c_uint64),
+        ctypes.c_size_t,
+        ctypes.c_uint8,
+    ]
+    lib.thalam_teach_hv.restype = ctypes.c_int32
+
+    lib.thalam_query_hv.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint64),
+        ctypes.c_size_t,
+        ctypes.POINTER(_CQueryMatch),
+    ]
+    lib.thalam_query_hv.restype = ctypes.c_int32
 
     lib.thalam_query_signal.argtypes = [ctypes.c_void_p, ctypes.POINTER(_CTemporalSignal)]
     lib.thalam_query_signal.restype = ctypes.c_int32
@@ -544,6 +563,30 @@ class ThalamEngine:
             raise RuntimeError(f"thalam_load_prototypes failed with code {rc}")
         return rc
 
+    def teach_hv(self, class_id: int, words: Sequence[int], weight: int = 1) -> None:
+        """One-shot teach an external 10,240-bit hypervector (160 ``u64`` words) as ``class_id``."""
+        if len(words) != HV_WORDS:
+            raise ValueError(f"Expected {HV_WORDS} u64 words, got {len(words)}")
+        arr = (ctypes.c_uint64 * HV_WORDS)(*(int(w) & 0xFFFF_FFFF_FFFF_FFFF for w in words))
+        rc = self._lib.thalam_teach_hv(
+            self._require_handle(), int(class_id), arr, HV_WORDS, int(weight)
+        )
+        if rc != 0:
+            raise RuntimeError(f"thalam_teach_hv failed with code {rc}")
+
+    def query_hv(self, words: Sequence[int]) -> QueryMatch:
+        """Query associative memory against an external 10,240-bit hypervector (160 ``u64`` words)."""
+        if len(words) != HV_WORDS:
+            raise ValueError(f"Expected {HV_WORDS} u64 words, got {len(words)}")
+        arr = (ctypes.c_uint64 * HV_WORDS)(*(int(w) & 0xFFFF_FFFF_FFFF_FFFF for w in words))
+        out = _CQueryMatch()
+        rc = self._lib.thalam_query_hv(
+            self._require_handle(), arr, HV_WORDS, ctypes.byref(out)
+        )
+        if rc != 0:
+            raise RuntimeError(f"thalam_query_hv failed with code {rc}")
+        return _convert_match(out)
+
     def query_current(self) -> QueryMatch:
         out = _CQueryMatch()
         rc = self._lib.thalam_query_current(self._require_handle(), ctypes.byref(out))
@@ -626,6 +669,7 @@ def _convert_temporal_signal(s: _CTemporalSignal) -> TemporalSignal:
 
 
 __all__ = [
+    "HV_WORDS",
     "EncodingMode",
     "EngineConfig",
     "QueryMatch",

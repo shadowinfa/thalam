@@ -5,6 +5,20 @@
 //! - `DIM = 10_240` bits = `160 × u64` = `1,280` bytes = **20 exact 64B CPU cache lines**.
 //! - Exact multiple of WASM128/NEON (80 regs), AVX2 (40 regs), and AVX-512 (20 regs) with zero
 //!   scalar remainder loops.
+//!
+//! ```
+//! use thalam_hv::{BitSlicedBundler, HyperVec};
+//!
+//! let a = HyperVec::from_seed_const(1);
+//! let b = HyperVec::from_seed_const(2);
+//! let bound = a.bind(&b);
+//! assert_eq!(bound.bind(&b), a);
+//!
+//! let mut bundler = BitSlicedBundler::new();
+//! bundler.add_weighted(&a, 3);
+//! bundler.add_weighted(&b, 1);
+//! assert_eq!(bundler.finalize(), a);
+//! ```
 
 /// Hypervector dimensionality in bits (10,240 bits = 20 cache lines).
 pub const DIM: usize = 10_240;
@@ -354,10 +368,14 @@ impl<const LEVELS: usize> LevelBasis<LEVELS> {
     }
 }
 
+/// Default deterministic tie-breaking seed for [`BitSlicedBundler::new`] / [`BitSlicedBundler::reset`].
+const DEFAULT_BUNDLER_TIE_SEED: u64 = 0xB07D_1E5E_ED00_0001;
+
 /// 64-lane bit-parallel 4-bit saturating hypervector bundler (`5,120 B`, `align(64)`).
 ///
-/// Replaces `20 KiB` scalar `i16` accumulators with 4 bitplanes (`[0..=15]`, midpoint `8`)
-/// so all 10,240 dimensions bundle 64 bits per instruction with zero scalar bit loops.
+/// Replaces `20 KiB` scalar `i16` accumulators with 4 bitplanes (`[0..=15]`) initialized with
+/// symmetric zero-bias tie-breaking (`tie == 1 -> 8`, `tie == 0 -> 7`) so all 10,240 dimensions
+/// bundle 64 bits per instruction with zero positive bias on empty or even-tied bundles.
 #[repr(C, align(64))]
 #[derive(Clone, Copy, Debug)]
 pub struct BitSlicedBundler {
@@ -371,21 +389,45 @@ impl Default for BitSlicedBundler {
 }
 
 impl BitSlicedBundler {
-    /// Construct an empty bundler initialized at neutral midpoint `8` (`0b1000`).
+    /// Construct an empty bundler with symmetric zero-bias tie-breaking (`8`/`7` via default seed).
     #[must_use]
     pub const fn new() -> Self {
+        Self::with_seed(DEFAULT_BUNDLER_TIE_SEED)
+    }
+
+    /// Construct an empty bundler with symmetric zero-bias tie-breaking derived from `seed`
+    /// (`tie == 1 -> 8 (0b1000)`, `tie == 0 -> 7 (0b0111)`).
+    #[must_use]
+    pub const fn with_seed(seed: u64) -> Self {
+        let tie = HyperVec::from_seed_const(seed);
+        let mut inv = [0u64; WORDS];
+        let mut w = 0usize;
+        while w < WORDS {
+            inv[w] = !tie.words[w];
+            w += 1;
+        }
         Self {
-            planes: [[0u64; WORDS], [0u64; WORDS], [0u64; WORDS], [!0u64; WORDS]],
+            planes: [inv, inv, inv, tie.words],
         }
     }
 
-    /// Reset all 10,240 counters to neutral midpoint `8`.
+    /// Reset all 10,240 counters to the default symmetric zero-bias state (`8`/`7`).
     #[inline]
     pub fn reset(&mut self) {
-        self.planes[0].fill(0);
-        self.planes[1].fill(0);
-        self.planes[2].fill(0);
-        self.planes[3].fill(!0u64);
+        self.reset_with_seed(DEFAULT_BUNDLER_TIE_SEED);
+    }
+
+    /// Reset all 10,240 counters to a symmetric zero-bias state derived from `seed`.
+    #[inline]
+    pub fn reset_with_seed(&mut self, seed: u64) {
+        let tie = HyperVec::from_seed_const(seed);
+        for w in 0..WORDS {
+            let inv = !tie.words[w];
+            self.planes[0][w] = inv;
+            self.planes[1][w] = inv;
+            self.planes[2][w] = inv;
+            self.planes[3][w] = tie.words[w];
+        }
     }
 
     /// Accumulate one binary hypervector (`+1` for `1`-bits, `-1` for `0`-bits, clamped `0..=15`).
@@ -609,6 +651,36 @@ mod tests {
         b.add_weighted(&x, 5);
         b.add_weighted(&y, 2);
         assert_eq!(b.finalize(), x);
+    }
+
+    #[test]
+    fn test_bit_sliced_bundler_zero_bias_on_empty_and_ties() {
+        let empty = BitSlicedBundler::new().finalize();
+        let ones: u32 = empty.words.iter().map(|w| w.count_ones()).sum();
+        let density = ones as f32 / DIM as f32;
+        assert!(
+            (0.45..=0.55).contains(&density),
+            "empty bundler density biased: {density}"
+        );
+
+        let a = HyperVec::from_seed_const(111);
+        let b = HyperVec::from_seed_const(222);
+        let mut bundler = BitSlicedBundler::with_seed(333);
+        bundler.add(&a);
+        bundler.add(&b);
+        let bundled = bundler.finalize();
+        let b_ones: u32 = bundled.words.iter().map(|w| w.count_ones()).sum();
+        let b_density = b_ones as f32 / DIM as f32;
+        assert!(
+            (0.45..=0.55).contains(&b_density),
+            "even-tied bundler density biased: {b_density}"
+        );
+        let da = bundled.distance(&a);
+        let db = bundled.distance(&b);
+        assert!(
+            (da - db).abs() < 0.05,
+            "even-tied bundle should stay equidistant (da={da}, db={db})"
+        );
     }
 
     #[test]
